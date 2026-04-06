@@ -1,0 +1,28 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Environments
+.venv/
+venv/
+ENV/
+.env
+
+# IDEs
+.vscode/
+.idea/
+
+# Project Specific - Data Privacy
+# Ignora pastas de saída (NOME FUNCIONARIO) e arquivos gerados
+/[A-Z]*/
+/**/[A-Z]*/
+*.pdf
+
+# Logs and temporary files
+*.log
+requirements.txt
