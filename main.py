@@ -57,7 +57,7 @@ def executar():
     stats = {"lidas": 0, "encontradas": 0, "arquivos": 0}
     
     with ThreadPoolExecutor(max_workers=cfg.max_workers) as executor:
-        futuros = {executor.submit(analisador, p, cfg): p for p in candidatos}
+        futuros = {executor.submit(analisar_pdf, p, cfg): p for p in candidatos}
         
         for f in as_completed(futuros):
             r = f.result()
