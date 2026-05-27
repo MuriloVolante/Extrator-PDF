@@ -24,9 +24,6 @@ def executar():
     func = Funcionario(nome, matr)
 
     pasta_saida = Path(__file__).parent / nome_seguro(func.nome if func.nome else func.matricula).upper()
-    if pasta_saida.exists():
-        print(f"🚫 Pasta {pasta_saida.name} já existe. Apague-a para buscar novamente.")
-        return
 
     prec = 0.75 if input("\n🎯 Busca: 1-Exata 2-Aproximada [1]: ").strip() == "2" else 0.95
     filtro = input("💡 Filtrar por Filial/Empresa (Enter para tudo): ").strip()

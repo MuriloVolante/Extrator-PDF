@@ -24,6 +24,8 @@ def analisar_pdf(pdf_path: Path, cfg: ConfigBusca) -> ResultadoPDF:
             
             if achou_nome or achou_matr:
                 res.paginas.append(i)
+                if i + 1 < len(doc):
+                    res.paginas.append(i + 1)
         doc.close()
     except Exception as e:
         res.erro = str(e)
@@ -33,18 +35,23 @@ def salvar_paginas(res: ResultadoPDF, cfg: ConfigBusca) -> Path:
     cidade, mes, ano = extrair_data_por_pasta(res.pdf_path, cfg.base_dir)
     id_func = nome_seguro(cfg.funcionario.id_display)
     
-    # Nome robusto: Cidade - Mês.Ano - Nome - NomeOriginalPDF.pdf
     nome_saida = f"{cidade} - {mes}.{ano} - {id_func} - {res.pdf_path.stem}.pdf"
     
     cfg.pasta_saida.mkdir(parents=True, exist_ok=True)
     caminho = cfg.pasta_saida / nome_saida
     
     src = fitz.open(str(res.pdf_path))
-    dst = fitz.open()
+    
+    if caminho.exists():
+        dst = fitz.open(str(caminho))
+    else:
+        dst = fitz.open()
+    
     for idx in res.paginas:
         dst.insert_pdf(src, from_page=idx, to_page=idx)
     
-    dst.save(str(caminho))
+    tmp = caminho.with_suffix(".tmp.pdf")
+    dst.save(str(tmp))
     dst.close()
     src.close()
-    return caminho
+    tmp.replace(caminho)
