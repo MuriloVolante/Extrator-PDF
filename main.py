@@ -26,9 +26,10 @@ def executar():
     pasta_saida = Path(__file__).parent / nome_seguro(func.nome if func.nome else func.matricula).upper()
 
     prec = 0.75 if input("\n🎯 Busca: 1-Exata 2-Aproximada [1]: ").strip() == "2" else 0.95
+    duplex = input("📄 Tipo: 1-Normal 2-Duplex [1]: ").strip() == "2"
     filtro = input("💡 Filtrar por Filial/Empresa (Enter para tudo): ").strip()
     
-    cfg = ConfigBusca(base, func, pasta_saida, prec, filtro)
+    cfg = ConfigBusca(base, func, pasta_saida, prec, filtro, duplex=duplex)
     
     # Início do Processamento
     tempo_ini = time.time()

@@ -24,7 +24,7 @@ def analisar_pdf(pdf_path: Path, cfg: ConfigBusca) -> ResultadoPDF:
             
             if achou_nome or achou_matr:
                 res.paginas.append(i)
-                if i + 1 < len(doc):
+                if cfg.duplex and i + 1 < len(doc):
                     res.paginas.append(i + 1)
         doc.close()
     except Exception as e:
