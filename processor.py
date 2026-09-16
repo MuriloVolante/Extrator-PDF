@@ -23,10 +23,12 @@ def analisar_pdf(pdf_path: Path, cfg: ConfigBusca) -> ResultadoPDF:
             achou_nome = nome_norm and fuzz.partial_ratio(nome_norm, texto) >= threshold
             
             if achou_nome or achou_matr:
-                res.paginas.append(i)
-                if cfg.duplex and i + 1 < len(doc):
+                if i not in res.paginas:
+                    res.paginas.append(i)
+                if cfg.duplex and i + 1 < len(doc) and (i + 1) not in res.paginas:
                     res.paginas.append(i + 1)
         doc.close()
+        res.paginas.sort()
     except Exception as e:
         res.erro = str(e)
     return res

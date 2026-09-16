@@ -1,8 +1,24 @@
+import json
 import re
 import sys
 import unicodedata
 import psutil
 from pathlib import Path
+
+PERFIL_PATH = Path(__file__).parent / "perfil.json"
+
+def carregar_perfil() -> dict | None:
+    if not PERFIL_PATH.exists():
+        return None
+    try:
+        with open(PERFIL_PATH, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return None
+
+def salvar_perfil(dados: dict) -> None:
+    with open(PERFIL_PATH, "w", encoding="utf-8") as f:
+        json.dump(dados, f, ensure_ascii=False, indent=2)
 
 def remover_acentos(texto: str) -> str:
     if not texto: return ""
