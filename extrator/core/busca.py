@@ -114,10 +114,8 @@ class _Acumulador:
         acerto = casar_pagina(texto, self.alvo)
         if acerto:
             motivo, escore, linha = acerto
-            anterior = self.por_pagina.get(i - 1)
             self.por_pagina[i] = PaginaEncontrada(self.arquivo, i, motivo, escore, linha)
-            verso_de_acerto = anterior is not None and anterior.motivo is not Motivo.DUPLEX
-            if self.alvo.duplex and i + 1 < self.total and i + 1 not in self.por_pagina and not verso_de_acerto:
+            if self.alvo.duplex and i + 1 < self.total and i + 1 not in self.por_pagina:
                 self.por_pagina[i + 1] = PaginaEncontrada(self.arquivo, i + 1, Motivo.DUPLEX)
         return i in self.por_pagina
 

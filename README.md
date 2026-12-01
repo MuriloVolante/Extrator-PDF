@@ -44,7 +44,7 @@ Se já existir um arquivo com o nome escolhido, o programa avisa e não salva.
 | Matrícula | Casa só com fronteira de dígito: 1234 não casa em 12345. Tolera OCR que troca 0 por "o" e 1 por "i" ou "l" |
 | Nome | Comparado linha a linha. Exige ao menos 2 palavras do nome na mesma linha (preposições não contam). Escore exibido na miniatura |
 | Nome ou matrícula | A página entra se qualquer um casar |
-| Duplex | Todas as páginas são pesquisadas. Cada página encontrada traz junto a página seguinte (verso), exceto quando ela própria já é o verso de outra página encontrada |
+| Duplex | Todas as páginas são pesquisadas. Cada página encontrada traz junto a página seguinte (verso) |
 | Filtro | Aplicado só ao nome do arquivo. Arquivos fora do filtro não são abertos |
 | Faixa | Se o nome do arquivo tiver algo como `10000-19999` e a matrícula estiver fora, o arquivo é descartado e registrado no log. Pode ser desligado na tela de busca |
 

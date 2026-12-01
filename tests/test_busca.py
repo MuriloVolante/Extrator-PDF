@@ -66,7 +66,7 @@ def test_duplex_inclui_verso_sem_ler(pdf):
     p = pdf("d.pdf", ["X 5555", "verso X 5555", "OUTRO", "verso", "Y 5555", "verso Y"])
     res, textos = analisar_pdf(p, alvo(matricula="5555", duplex=True), threading.Event())
     assert [(x.pagina, x.motivo) for x in res.paginas] == [
-        (0, Motivo.MATRICULA), (1, Motivo.MATRICULA), (4, Motivo.MATRICULA), (5, Motivo.DUPLEX)
+        (0, Motivo.MATRICULA), (1, Motivo.MATRICULA), (2, Motivo.DUPLEX), (4, Motivo.MATRICULA), (5, Motivo.DUPLEX)
     ]
     assert len(textos) == 6
 
