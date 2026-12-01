@@ -59,6 +59,7 @@ def janela(app, tmp_path, pdf, monkeypatch, request):
 
 
 def buscar(j):
+    j.ir_perfil()
     j.tela_perfil._continuar()
     assert j.pilha.currentWidget() is j.tela_busca
     tb = j.tela_busca
