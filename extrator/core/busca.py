@@ -105,22 +105,31 @@ def casar_pagina(texto: str, alvo: Alvo) -> tuple[Motivo, float, str] | None:
     return None
 
 
-def _paginas_da(i: int, texto: str, alvo: Alvo, arquivo: Path, total: int) -> list[PaginaEncontrada]:
-    if alvo.duplex and i % 2:
-        return []
-    acerto = casar_pagina(texto, alvo)
-    if not acerto:
-        return []
-    motivo, escore, linha = acerto
-    saida = [PaginaEncontrada(arquivo, i, motivo, escore, linha)]
-    if alvo.duplex and i + 1 < total:
-        saida.append(PaginaEncontrada(arquivo, i + 1, Motivo.DUPLEX))
-    return saida
+class _Acumulador:
+    def __init__(self, alvo: Alvo, arquivo: Path, total: int):
+        self.alvo, self.arquivo, self.total = alvo, arquivo, total
+        self.por_pagina: dict[int, PaginaEncontrada] = {}
+
+    def adicionar(self, i: int, texto: str) -> bool:
+        acerto = casar_pagina(texto, self.alvo)
+        if acerto:
+            motivo, escore, linha = acerto
+            anterior = self.por_pagina.get(i - 1)
+            self.por_pagina[i] = PaginaEncontrada(self.arquivo, i, motivo, escore, linha)
+            verso_de_acerto = anterior is not None and anterior.motivo is not Motivo.DUPLEX
+            if self.alvo.duplex and i + 1 < self.total and i + 1 not in self.por_pagina and not verso_de_acerto:
+                self.por_pagina[i + 1] = PaginaEncontrada(self.arquivo, i + 1, Motivo.DUPLEX)
+        return i in self.por_pagina
+
+    def paginas(self) -> list[PaginaEncontrada]:
+        return [self.por_pagina[k] for k in sorted(self.por_pagina)]
 
 
 def analisar_textos(textos: list[str], alvo: Alvo, arquivo: Path) -> list[PaginaEncontrada]:
-    total = len(textos)
-    return [p for i, t in enumerate(textos) for p in _paginas_da(i, t, alvo, arquivo, total)]
+    acc = _Acumulador(alvo, arquivo, len(textos))
+    for i, t in enumerate(textos):
+        acc.adicionar(i, t)
+    return acc.paginas()
 
 
 def _checar(cancelar: threading.Event, pausa: threading.Event | None) -> float:
@@ -195,6 +204,7 @@ def analisar_pdf(
         try:
             total = res.total_paginas = len(doc)
             em_grupo = False
+            acc = _Acumulador(alvo, res.arquivo, total)
             for i in range(total):
                 pausado += _checar(cancelar, pausa)
                 if i < len(prefixo):
@@ -204,15 +214,14 @@ def analisar_pdf(
                     res.paginas_ocr += via_ocr
                     texto = normalizar(bruto)
                 textos.append(texto)
-                novas = _paginas_da(i, texto, alvo, res.arquivo, total)
-                res.paginas.extend(novas)
-                if not (alvo.duplex and i % 2):
-                    if novas:
-                        em_grupo = True
-                    elif em_grupo:
-                        em_grupo = False
-                        if ao_grupo:
-                            ao_grupo(res.arquivo, list(res.paginas))
+                incluida = acc.adicionar(i, texto)
+                res.paginas = acc.paginas()
+                if incluida:
+                    em_grupo = True
+                elif em_grupo:
+                    em_grupo = False
+                    if ao_grupo:
+                        ao_grupo(res.arquivo, list(res.paginas))
                 if ao_avanco:
                     ao_avanco(res.arquivo, peso_leitura + (1 - peso_leitura) * (i + 1) / total)
             if em_grupo and ao_grupo:
