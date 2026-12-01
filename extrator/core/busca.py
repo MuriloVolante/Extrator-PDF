@@ -1,3 +1,4 @@
+import os
 import re
 import threading
 from collections.abc import Callable
@@ -9,7 +10,10 @@ import pymupdf
 from rapidfuzz import fuzz, process
 
 from extrator.core.documento import TRAVA_PDF
+import logging
+
 from extrator.core.filtros import Candidato
+from extrator.core.indice import Indice
 from extrator.core.models import ConfigBusca, Motivo, Origem, PaginaEncontrada, ResultadoArquivo
 from extrator.core.texto import normalizar, normalizar_digitos
 
@@ -17,6 +21,8 @@ STOPWORDS = frozenset({"de", "da", "do", "das", "dos", "e"})
 LIMIAR_TOKEN = 80
 TAM_BLOCO = 8 * 1024 * 1024
 _RE_PALAVRA = re.compile(r"[a-z]+")
+log = logging.getLogger(__name__)
+Avanco = Callable[[Path, float], None]
 
 
 class Cancelado(Exception):
@@ -105,11 +111,22 @@ def analisar_pdf(
     alvo: Alvo,
     cancelar: threading.Event,
     pre_ler: bool = False,
-    ao_ler: Callable[[int], None] | None = None,
+    ao_avanco: Avanco | None = None,
 ) -> tuple[ResultadoArquivo, list[str] | None]:
     res = ResultadoArquivo(Path(caminho))
+    peso_leitura = 0.0
     try:
         if pre_ler:
+            tamanho = max(os.path.getsize(caminho), 1)
+            peso_leitura = 0.9
+            lido = 0
+
+            def ao_ler(n: int) -> None:
+                nonlocal lido
+                lido += n
+                if ao_avanco:
+                    ao_avanco(res.arquivo, peso_leitura * min(lido / tamanho, 1.0))
+
             _hidratar(caminho, cancelar, ao_ler)
         with TRAVA_PDF, pymupdf.open(caminho) as doc:
             total = res.total_paginas = len(doc)
@@ -120,6 +137,8 @@ def analisar_pdf(
                 texto = normalizar(pagina.get_text("text") or "")
                 textos.append(texto)
                 res.paginas.extend(_paginas_da(i, texto, alvo, res.arquivo, total))
+                if ao_avanco:
+                    ao_avanco(res.arquivo, peso_leitura + (1 - peso_leitura) * (i + 1) / total)
         return res, textos
     except Cancelado:
         res.cancelado = True
@@ -132,11 +151,32 @@ def _origem(c: Candidato) -> Origem:
     return {True: Origem.NUVEM, False: Origem.LOCAL}.get(c.na_nuvem, Origem.DESCONHECIDA)
 
 
-def _processar(c: Candidato, alvo: Alvo, cancelar: threading.Event) -> ResultadoArquivo:
+def _do_indice(c: Candidato, alvo: Alvo, indice: Indice) -> ResultadoArquivo | None:
+    try:
+        aid = indice.localizar(c.caminho, c.tamanho, c.mtime_ns)
+        if aid is None:
+            return None
+        textos = indice.textos(aid)
+    except Exception as e:
+        log.warning("Falha ao consultar o índice para %s: %s", c.caminho.name, e)
+        return None
+    return ResultadoArquivo(c.caminho, analisar_textos(textos, alvo, c.caminho), len(textos), Origem.INDICE)
+
+
+def _processar(
+    c: Candidato, alvo: Alvo, cancelar: threading.Event, indice: Indice | None, ao_avanco: Avanco | None
+) -> ResultadoArquivo:
     if cancelar.is_set():
         return ResultadoArquivo(c.caminho, origem=_origem(c), cancelado=True)
-    res, _ = analisar_pdf(c.caminho, alvo, cancelar, pre_ler=c.na_nuvem is not False)
+    if ao_avanco:
+        ao_avanco(c.caminho, 0.0)
+    res, textos = analisar_pdf(c.caminho, alvo, cancelar, c.na_nuvem is not False, ao_avanco)
     res.origem = _origem(c)
+    if indice is not None and textos is not None:
+        try:
+            indice.gravar(c.caminho, c.tamanho, c.mtime_ns, textos)
+        except Exception as e:
+            log.warning("Falha ao gravar no índice %s: %s", c.caminho.name, e)
     return res
 
 
@@ -145,11 +185,22 @@ def executar_busca(
     cfg: ConfigBusca,
     cancelar: threading.Event,
     ao_resultado: Callable[[ResultadoArquivo], None] | None = None,
+    indice: Indice | None = None,
+    ao_avanco: Avanco | None = None,
 ) -> list[ResultadoArquivo]:
     alvo = Alvo.de(cfg)
     resultados = []
+    pendentes = []
+    for c in candidatos:
+        r = _do_indice(c, alvo, indice) if indice is not None else None
+        if r is None:
+            pendentes.append(c)
+            continue
+        resultados.append(r)
+        if ao_resultado:
+            ao_resultado(r)
     with ThreadPoolExecutor(max_workers=cfg.max_workers) as ex:
-        futuros = [ex.submit(_processar, c, alvo, cancelar) for c in candidatos]
+        futuros = [ex.submit(_processar, c, alvo, cancelar, indice, ao_avanco) for c in pendentes]
         for f in as_completed(futuros):
             r = f.result()
             resultados.append(r)
