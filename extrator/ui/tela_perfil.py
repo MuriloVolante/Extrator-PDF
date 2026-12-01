@@ -1,3 +1,6 @@
+import sys
+from pathlib import Path
+
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit,
@@ -7,6 +10,8 @@ from PySide6.QtWidgets import (
 from extrator.core.indice import Indice
 from extrator.core.perfil import Perfil
 from extrator.core.progresso import formatar_bytes
+
+RAIZ = Path(__file__).resolve().parents[2]
 
 
 class TelaPerfil(QWidget):
@@ -64,6 +69,21 @@ class TelaPerfil(QWidget):
         li.addWidget(self.info_indice)
         li.addWidget(bt_limpar, alignment=Qt.AlignmentFlag.AlignLeft)
 
+        grupo_atalho = QGroupBox("Abrir sem o VS Code")
+        alvo_atalho = f'"{Path(sys.executable).with_name("pythonw.exe")}" "{RAIZ / "iniciar.pyw"}"'
+        campo_atalho = QLineEdit(alvo_atalho, readOnly=True)
+        bt_copiar = QPushButton("Copiar")
+        bt_copiar.clicked.connect(lambda: QApplication.clipboard().setText(alvo_atalho))
+        la = QVBoxLayout(grupo_atalho)
+        la.addWidget(QLabel(
+            "Área de trabalho > botão direito > Novo > Atalho > cole o texto abaixo > Avançar > nome \"Extrator\" > Concluir.\n"
+            "Depois, botão direito no atalho > Mostrar mais opções > Fixar na barra de tarefas."
+        ))
+        linha_atalho = QHBoxLayout()
+        linha_atalho.addWidget(campo_atalho)
+        linha_atalho.addWidget(bt_copiar)
+        la.addLayout(linha_atalho)
+
         self.bt_continuar = QPushButton("Ir para a busca")
         self.bt_continuar.setDefault(True)
         self.bt_continuar.clicked.connect(self._continuar)
@@ -71,6 +91,7 @@ class TelaPerfil(QWidget):
         lay = QVBoxLayout(self)
         lay.addLayout(form)
         lay.addWidget(grupo_idx)
+        lay.addWidget(grupo_atalho)
         lay.addStretch()
         lay.addWidget(self.bt_continuar, alignment=Qt.AlignmentFlag.AlignRight)
 

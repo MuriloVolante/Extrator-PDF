@@ -29,6 +29,7 @@ class Varredura:
     candidatos: list[Candidato] = field(default_factory=list)
     fora_do_filtro: int = 0
     fora_da_faixa: list[tuple[Path, str]] = field(default_factory=list)
+    todos: list[Path] = field(default_factory=list)
 
     @property
     def total_bytes(self) -> int:
@@ -79,6 +80,7 @@ def varrer(pasta: Path, filtro_nome: str = "", matricula_limpa: str = "", usar_f
     v = Varredura()
     matr = int(matricula_limpa) if matricula_limpa else None
     for e in _listar_pdfs(Path(pasta)):
+        v.todos.append(Path(e.path))
         if not passa_filtro_nome(e.name, filtro_nome):
             v.fora_do_filtro += 1
             continue
@@ -92,4 +94,5 @@ def varrer(pasta: Path, filtro_nome: str = "", matricula_limpa: str = "", usar_f
         st = e.stat()
         v.candidatos.append(Candidato(Path(e.path), st.st_size, st.st_mtime_ns, onedrive.atributos(st)))
     v.candidatos.sort(key=lambda c: str(c.caminho).lower())
+    v.todos.sort(key=lambda p: str(p).lower())
     return v

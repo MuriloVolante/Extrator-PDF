@@ -1,9 +1,14 @@
 from pathlib import Path
 
 from PySide6.QtCore import QThread, QTimer, Signal
+from PySide6.QtGui import QColor, QFontDatabase
 from PySide6.QtWidgets import (
-    QCheckBox, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QVBoxLayout, QWidget,
+    QApplication, QCheckBox, QDialog, QFileDialog, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget,
+    QListWidgetItem, QMessageBox, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget,
 )
+
+from extrator.core.busca import Alvo, diagnosticar
+from extrator.core.models import ConfigBusca
 
 from extrator.core.filtros import Varredura, varrer
 from extrator.core.indice import Indice
@@ -28,6 +33,20 @@ class _ThreadVarredura(QThread):
             self.pronta.emit(self.params, v, n_idx)
         except Exception as e:
             self.pronta.emit(self.params, e, 0)
+
+
+class _ThreadDiagnostico(QThread):
+    pronto = Signal(str)
+
+    def __init__(self, caminho: Path, pagina: int, alvo: Alvo, parent=None):
+        super().__init__(parent)
+        self.caminho, self.pagina, self.alvo = caminho, pagina, alvo
+
+    def run(self) -> None:
+        try:
+            self.pronto.emit(diagnosticar(self.caminho, self.pagina, self.alvo))
+        except Exception as e:
+            self.pronto.emit(f"Erro ao ler o arquivo: {type(e).__name__}: {e}")
 
 
 class TelaBusca(QWidget):
@@ -63,6 +82,12 @@ class TelaBusca(QWidget):
         self.faixa = QCheckBox("Descartar arquivos cuja faixa de matrícula no nome não inclui a matrícula")
         self.previa = QLabel()
         self.previa.setWordWrap(True)
+        self.lista_arquivos = QListWidget()
+        self.lista_arquivos.setToolTip("Duplo clique usa o nome do arquivo como filtro")
+        self.lista_arquivos.itemDoubleClicked.connect(lambda it: self.filtro.setText(it.data(256)))
+        self.bt_diag = QPushButton("Diagnosticar uma página...")
+        self.bt_diag.setToolTip("Mostra o texto que o programa lê de uma página e por que ela casa ou não com o perfil")
+        self.bt_diag.clicked.connect(self._diagnosticar)
         self.bt_buscar = QPushButton("Buscar")
         self.bt_buscar.setDefault(True)
         self.bt_buscar.clicked.connect(self._buscar)
@@ -79,7 +104,9 @@ class TelaBusca(QWidget):
         lay.addWidget(self.filtro)
         lay.addWidget(self.faixa)
         lay.addWidget(self.previa)
-        lay.addStretch()
+        lay.addWidget(QLabel("PDFs na pasta (em cinza: fora do filtro ou da faixa; duplo clique usa o nome como filtro)"))
+        lay.addWidget(self.lista_arquivos, 1)
+        lay.addWidget(self.bt_diag)
         lay.addWidget(self.bt_buscar)
 
     def carregar(self, perfil: Perfil) -> None:
@@ -129,6 +156,7 @@ class TelaBusca(QWidget):
             self.previa.setText("A pasta selecionada não existe.")
             return
         self.previa.setText("Contando arquivos...")
+        self.lista_arquivos.clear()
         t = _ThreadVarredura(self._params(), self.indice if self.perfil.usar_indice else None, self)
         t.pronta.connect(self._previa_pronta)
         t.finished.connect(lambda: self._threads.remove(t))
@@ -152,6 +180,18 @@ class TelaBusca(QWidget):
         linhas.append(f"Fora do filtro: {v.fora_do_filtro} | Fora da faixa de matrícula: {len(v.fora_da_faixa)}")
         self.previa.setText("\n".join(linhas))
         self.previa.setToolTip("\n".join(f"{p.name}: {m}" for p, m in v.fora_da_faixa))
+        candidatos = {c.caminho for c in v.candidatos}
+        self.lista_arquivos.clear()
+        for p in v.todos:
+            try:
+                nome = str(p.relative_to(self.pasta))
+            except ValueError:
+                nome = p.name
+            it = QListWidgetItem(nome)
+            it.setData(256, p.stem)
+            if p not in candidatos:
+                it.setForeground(QColor("#888888"))
+            self.lista_arquivos.addItem(it)
         self.bt_buscar.setEnabled(bool(v.candidatos))
 
     def _buscar(self) -> None:
@@ -161,6 +201,42 @@ class TelaBusca(QWidget):
         self.perfil.filtro_nome = self.filtro.text().strip()
         self.perfil.filtro_faixa = self.faixa.isChecked()
         self.buscar.emit(self.varredura)
+
+    def _diagnosticar(self) -> None:
+        arq, _ = QFileDialog.getOpenFileName(self, "PDF para diagnosticar", self.pasta or str(Path.home()), "PDF (*.pdf)")
+        if not arq:
+            return
+        pagina, ok = QInputDialog.getInt(self, "Página", "Número da página:", 1, 1, 100000)
+        if not ok:
+            return
+        p = self.perfil
+        try:
+            cfg = ConfigBusca(Path(self.pasta or "."), p.funcionario(), p.exata, p.limiar_aproximada, p.duplex)
+        except ValueError as e:
+            QMessageBox.warning(self, "Diagnóstico", str(e))
+            return
+        self.bt_diag.setEnabled(False)
+        self.bt_diag.setText("Lendo o arquivo (pode baixar da nuvem)...")
+        t = _ThreadDiagnostico(Path(arq), pagina - 1, Alvo.de(cfg), self)
+        t.pronto.connect(self._mostrar_diagnostico)
+        t.finished.connect(lambda: self._threads.remove(t))
+        self._threads.append(t)
+        t.start()
+
+    def _mostrar_diagnostico(self, texto: str) -> None:
+        self.bt_diag.setEnabled(True)
+        self.bt_diag.setText("Diagnosticar uma página...")
+        d = QDialog(self)
+        d.setWindowTitle("Diagnóstico")
+        d.resize(900, 650)
+        caixa = QPlainTextEdit(texto, readOnly=True)
+        caixa.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont))
+        copiar = QPushButton("Copiar")
+        copiar.clicked.connect(lambda: QApplication.clipboard().setText(texto))
+        lay = QVBoxLayout(d)
+        lay.addWidget(caixa)
+        lay.addWidget(copiar)
+        d.exec()
 
     def encerrar(self) -> None:
         for t in list(self._threads):

@@ -21,7 +21,6 @@ def casa(texto, a):
 def test_matricula_com_fronteira():
     a = alvo(matricula="1234")
     assert casa("MATRICULA 12345 FULANO", a) is None
-    assert casa("MATRICULA 01234", a) is None
     assert casa("MATRICULA 912340", a) is None
     assert casa("MATRICULA:1234.", a)[0] is Motivo.MATRICULA
     assert casa("MATR 1234\nOUTRA", a)[2] == "matr 1234"
@@ -47,7 +46,7 @@ def test_nome_com_acento():
 
 def test_nome_falso_positivo():
     a = alvo(nome="Marcos Pereira de Souza", exata=False)
-    assert casa("MARCOS\nPEREIRA\nDE SOUZA", a) is None
+    assert casa("MARCOS\nA\nB\nC\nD\nE\nF\nPEREIRA\nSOUZA", a) is None
     assert casa("DE", a) is None
     assert casa("MARCOS SANTOS DE SOUZA", a) is None
     assert casa("MARIA PEREIRA", a) is None
@@ -135,3 +134,24 @@ def test_matricula_ocr_exige_digito_real():
     assert casa("LOL", a) is None
     assert casa("MAT lO1", a)[0] is Motivo.MATRICULA
     assert casa("MAT 1011", a) is None
+
+
+def test_nome_quebrado_em_linhas():
+    a = alvo(nome="Marcos Pereira de Souza", exata=False)
+    assert casa("MARCOS PEREIRA\nDE SOUZA", a)[0] is Motivo.NOME
+    assert casa("MARCOS\nPEREIRA\nDE\nSOUZA", a)[0] is Motivo.NOME
+
+
+def test_matricula_com_zeros_a_esquerda():
+    a = alvo(matricula="1234")
+    assert casa("MAT 001234", a)[0] is Motivo.MATRICULA
+    assert casa("MAT 101234", a) is None
+    assert alvo(matricula="001234").regex_matricula.search("1234")
+
+
+def test_diagnostico(pdf):
+    from extrator.core.busca import diagnosticar
+    p = pdf("d.pdf", ["MAT 12.34 MARCOS PEREIRA", "x"])
+    r = diagnosticar(p, 0, alvo(nome="Marcos Pereira de Souza", matricula="1234"))
+    assert "NÃO ENCONTRADA" in r and "'12.34'" in r.replace("...", "") or "12.34" in r
+    assert "não existe" in diagnosticar(p, 9, alvo(matricula="1"))

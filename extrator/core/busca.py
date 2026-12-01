@@ -44,8 +44,8 @@ class Alvo:
     @classmethod
     def de(cls, cfg: ConfigBusca) -> "Alvo":
         matr = cfg.funcionario.matricula_limpa
-        corpo = "".join(_OCR_DIGITO.get(c, c) for c in matr)
-        regex = re.compile(rf"(?<![\doil]){corpo}(?![\doil])") if matr else None
+        corpo = "".join(_OCR_DIGITO.get(c, c) for c in matr.lstrip("0") or "0")
+        regex = re.compile(rf"(?<![\doil])0*{corpo}(?![\doil])") if matr else None
         return cls(regex, tuple(_significativos(cfg.funcionario.nome_normalizado)), cfg.limiar, cfg.duplex)
 
 
@@ -72,6 +72,16 @@ def _pagina_pode_ter_nome(texto: str, tokens_nome: tuple[str, ...]) -> bool:
     return presentes >= min(2, len(tokens_nome))
 
 
+def trechos(texto: str, n_tokens: int):
+    linhas = [x.strip() for x in texto.splitlines() if x.strip()]
+    janela = min(max(n_tokens, 1) + 2, 6)
+    for i in range(len(linhas)):
+        for k in range(1, janela + 1):
+            if i + k > len(linhas):
+                break
+            yield " ".join(linhas[i : i + k])
+
+
 def casar_pagina(texto: str, alvo: Alvo) -> tuple[Motivo, float, str] | None:
     if alvo.regex_matricula:
         m = next((m for m in alvo.regex_matricula.finditer(texto) if any(c.isdigit() for c in m.group())), None)
@@ -82,10 +92,10 @@ def casar_pagina(texto: str, alvo: Alvo) -> tuple[Motivo, float, str] | None:
     if not alvo.tokens_nome or not _pagina_pode_ter_nome(texto, alvo.tokens_nome):
         return None
     melhor, linha_melhor = 0.0, ""
-    for linha in texto.splitlines():
+    for linha in trechos(texto, len(alvo.tokens_nome)):
         e = escore_nome(alvo.tokens_nome, linha)
         if e > melhor:
-            melhor, linha_melhor = e, linha.strip()
+            melhor, linha_melhor = e, linha
     if melhor >= alvo.limiar:
         return Motivo.NOME, round(melhor, 1), linha_melhor
     return None
@@ -221,3 +231,44 @@ def executar_busca(
                 ao_resultado(r)
     resultados.sort(key=lambda r: str(r.arquivo).lower())
     return resultados
+
+
+def diagnosticar(caminho: Path, pagina: int, alvo: Alvo) -> str:
+    with TRAVA_PDF, pymupdf.open(caminho) as doc:
+        total = len(doc)
+        if not 0 <= pagina < total:
+            return f"O arquivo tem {total} páginas. Página {pagina + 1} não existe."
+        bruto = doc[pagina].get_text("text") or ""
+    texto = normalizar(bruto)
+    linhas = [x for x in bruto.splitlines() if x.strip()]
+    saida = [
+        f"Arquivo: {Path(caminho).name}",
+        f"Página {pagina + 1} de {total}",
+        f"Caracteres extraídos: {len(bruto.strip())} | Linhas com texto: {len(linhas)}",
+    ]
+    if not bruto.strip():
+        saida.append("NENHUM TEXTO EXTRAÍDO: a página não tem camada de texto legível pelo programa.")
+        return "\n".join(saida)
+    acerto = casar_pagina(texto, alvo)
+    saida.append(f"Resultado: {'ENCONTRADA por ' + acerto[0].value + f' (escore {acerto[1]:.0f})' if acerto else 'NÃO ENCONTRADA'}")
+    saida.append("")
+    if alvo.regex_matricula:
+        digitos = re.sub(r"\D", "", alvo.regex_matricula.pattern.split("0*", 1)[-1])
+        saida.append("Matrícula:")
+        frouxo = re.compile(r"\D{0,3}".join(digitos)) if digitos else None
+        achados = [m for m in frouxo.finditer(texto)] if frouxo else []
+        if not achados:
+            saida.append("  os dígitos da matrícula não aparecem na página, nem separados por pontos ou espaços")
+        for m in achados[:5]:
+            ini, fim = max(m.start() - 25, 0), min(m.end() + 25, len(texto))
+            saida.append(f"  trecho: ...{texto[ini:fim]!r}...")
+        saida.append("")
+    if alvo.tokens_nome:
+        saida.append(f"Nome (palavras usadas: {', '.join(alvo.tokens_nome)}; limiar {alvo.limiar}):")
+        melhores = sorted(((escore_nome(alvo.tokens_nome, t), t) for t in trechos(texto, len(alvo.tokens_nome))), reverse=True)
+        for e, t in melhores[:5]:
+            saida.append(f"  {e:5.1f}  {t[:100]!r}")
+        saida.append("")
+    saida.append("Texto extraído (primeiras 80 linhas, como o programa lê):")
+    saida.extend(f"  {i + 1:3d} | {x!r}" for i, x in enumerate(linhas[:80]))
+    return "\n".join(saida)

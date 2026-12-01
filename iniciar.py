@@ -14,11 +14,13 @@ def faltando() -> list[str]:
 
 
 def instalar(pacotes: list[str]) -> bool:
-    print("Instalando dependências:", ", ".join(pacotes))
+    if sys.stdout is not None:
+        print("Instalando dependências:", ", ".join(pacotes))
     cmd = [sys.executable, "-m", "pip", "install", "--upgrade", *pacotes]
     if sys.prefix == sys.base_prefix:
         cmd.insert(4, "--user")
-    if subprocess.run(cmd).returncode != 0:
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.stdout is None else 0
+    if subprocess.run(cmd, creationflags=flags).returncode != 0:
         return False
     site.addsitedir(site.getusersitepackages())
     importlib.invalidate_caches()
@@ -26,12 +28,14 @@ def instalar(pacotes: list[str]) -> bool:
 
 
 if __name__ == "__main__":
-    if sys.version_info < (3, 12):
+    if sys.version_info < (3, 12) and sys.stdout is not None:
         print(f"Aviso: o projeto foi feito para Python 3.12 ou superior. Versão atual: {sys.version.split()[0]}")
     pendentes = faltando()
     if pendentes and not instalar(pendentes):
-        print("\nNão foi possível instalar:", ", ".join(faltando()))
-        print("Verifique se a rede da empresa permite acesso ao pypi.org.")
+        msg = "Não foi possível instalar: " + ", ".join(faltando()) + "\nVerifique se a rede da empresa permite acesso ao pypi.org."
+        if sys.stdout is None:
+            raise RuntimeError(msg)
+        print(msg)
         input("Pressione Enter para fechar...")
         sys.exit(1)
     sys.path.insert(0, str(RAIZ))
