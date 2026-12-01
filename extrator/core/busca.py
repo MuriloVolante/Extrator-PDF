@@ -9,6 +9,7 @@ from pathlib import Path
 import pymupdf
 from rapidfuzz import fuzz, process
 
+from extrator.core import ocr
 from extrator.core.documento import TRAVA_PDF
 import logging
 
@@ -40,13 +41,14 @@ class Alvo:
     tokens_nome: tuple[str, ...]
     limiar: int
     duplex: bool
+    ocr: bool = False
 
     @classmethod
     def de(cls, cfg: ConfigBusca) -> "Alvo":
         matr = cfg.funcionario.matricula_limpa
         corpo = "".join(_OCR_DIGITO.get(c, c) for c in matr.lstrip("0") or "0")
         regex = re.compile(rf"(?<![\doil])0*{corpo}(?![\doil])") if matr else None
-        return cls(regex, tuple(_significativos(cfg.funcionario.nome_normalizado)), cfg.limiar, cfg.duplex)
+        return cls(regex, tuple(_significativos(cfg.funcionario.nome_normalizado)), cfg.limiar, cfg.duplex, cfg.usar_ocr)
 
 
 def escore_nome(tokens_nome: tuple[str, ...], linha: str) -> float:
@@ -129,6 +131,19 @@ def _hidratar(caminho: Path, cancelar: threading.Event, ao_ler: Callable[[int], 
                 ao_ler(n)
 
 
+def texto_da_pagina(doc: "pymupdf.Document", i: int, usar_ocr: bool) -> tuple[str, bool]:
+    with TRAVA_PDF:
+        pagina = doc[i]
+        texto = pagina.get_text("text") or ""
+        if texto.strip() or not usar_ocr:
+            return texto, False
+        lado = max(pagina.rect.width, pagina.rect.height) or 1
+        zoom = min(ocr.DPI / 72, ocr.dimensao_maxima() / lado * 0.98)
+        pix = pagina.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), colorspace=pymupdf.csRGB, alpha=True)
+        dados, largura, altura = pix.samples, pix.width, pix.height
+    return ocr.reconhecer(dados, largura, altura), True
+
+
 def analisar_pdf(
     caminho: Path,
     alvo: Alvo,
@@ -151,17 +166,24 @@ def analisar_pdf(
                     ao_avanco(res.arquivo, peso_leitura * min(lido / tamanho, 1.0))
 
             _hidratar(caminho, cancelar, ao_ler)
-        with TRAVA_PDF, pymupdf.open(caminho) as doc:
+        with TRAVA_PDF:
+            doc = pymupdf.open(caminho)
+        try:
             total = res.total_paginas = len(doc)
             textos = []
-            for i, pagina in enumerate(doc):
+            for i in range(total):
                 if cancelar.is_set():
                     raise Cancelado
-                texto = normalizar(pagina.get_text("text") or "")
+                bruto, via_ocr = texto_da_pagina(doc, i, alvo.ocr)
+                res.paginas_ocr += via_ocr
+                texto = normalizar(bruto)
                 textos.append(texto)
                 res.paginas.extend(_paginas_da(i, texto, alvo, res.arquivo, total))
                 if ao_avanco:
                     ao_avanco(res.arquivo, peso_leitura + (1 - peso_leitura) * (i + 1) / total)
+        finally:
+            with TRAVA_PDF:
+                doc.close()
         return res, textos
     except Cancelado:
         res.cancelado = True
@@ -176,7 +198,7 @@ def _origem(c: Candidato) -> Origem:
 
 def _do_indice(c: Candidato, alvo: Alvo, indice: Indice) -> ResultadoArquivo | None:
     try:
-        aid = indice.localizar(c.caminho, c.tamanho, c.mtime_ns)
+        aid = indice.localizar(c.caminho, c.tamanho, c.mtime_ns, alvo.ocr)
         if aid is None:
             return None
         textos = indice.textos(aid)
@@ -197,7 +219,8 @@ def _processar(
     res.origem = _origem(c)
     if indice is not None and textos is not None:
         try:
-            indice.gravar(c.caminho, c.tamanho, c.mtime_ns, textos)
+            sem_texto = 0 if alvo.ocr else sum(1 for t in textos if not t.strip())
+            indice.gravar(c.caminho, c.tamanho, c.mtime_ns, textos, sem_texto)
         except Exception as e:
             log.warning("Falha ao gravar no índice %s: %s", c.caminho.name, e)
     return res
@@ -257,13 +280,26 @@ def _estrutura(doc: "pymupdf.Document", pg: "pymupdf.Page") -> dict:
 
 
 def diagnosticar(caminho: Path, pagina: int, alvo: Alvo) -> str:
-    with TRAVA_PDF, pymupdf.open(caminho) as doc:
+    with TRAVA_PDF:
+        doc = pymupdf.open(caminho)
+    try:
         total = len(doc)
         if not 0 <= pagina < total:
             return f"O arquivo tem {total} páginas. Página {pagina + 1} não existe."
-        pg = doc[pagina]
-        bruto = pg.get_text("text") or ""
-        estrutura = _estrutura(doc, pg)
+        with TRAVA_PDF:
+            estrutura = _estrutura(doc, doc[pagina])
+        try:
+            bruto, via_ocr = texto_da_pagina(doc, pagina, alvo.ocr)
+        except ocr.OcrIndisponivel as e:
+            bruto, via_ocr = "", False
+            estrutura["OCR"] = f"indisponível: {e}"
+    finally:
+        with TRAVA_PDF:
+            doc.close()
+    if via_ocr:
+        estrutura["OCR"] = "página sem texto gravado; o texto abaixo veio do OCR do Windows"
+    elif "OCR" not in estrutura:
+        estrutura["OCR"] = "não usado" + ("" if alvo.ocr else " (desligado no perfil)")
     texto = normalizar(bruto)
     linhas = [x for x in bruto.splitlines() if x.strip()]
     saida = [
@@ -275,7 +311,7 @@ def diagnosticar(caminho: Path, pagina: int, alvo: Alvo) -> str:
         *(f"  {k}: {v}" for k, v in estrutura.items()),
         "",
     ]
-    if not bruto.strip():
+    if not bruto.strip() and not via_ocr:
         if not estrutura["Comandos de texto na página (BT)"] and not estrutura["Fontes na página"]:
             saida.append(
                 "NENHUM TEXTO NO ARQUIVO: a página é só imagem. O texto selecionável que aparece no visualizador "

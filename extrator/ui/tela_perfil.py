@@ -44,6 +44,7 @@ class TelaPerfil(QWidget):
             lb.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.prioridade = QCheckBox("Aplicar prioridade baixa ao processo durante a busca")
         self.usar_indice = QCheckBox("Usar índice")
+        self.usar_ocr = QCheckBox("Usar OCR do Windows nas páginas sem texto (lento na primeira leitura de cada arquivo)")
         self.devolver = QCheckBox("Devolver à nuvem os arquivos baixados pela busca (experimental)")
 
         form = QFormLayout()
@@ -59,6 +60,7 @@ class TelaPerfil(QWidget):
         form.addRow("Último arquivo salvo", self.ultimo_nome)
         form.addRow("", self.prioridade)
         form.addRow("", self.usar_indice)
+        form.addRow("", self.usar_ocr)
         form.addRow("", self.devolver)
 
         grupo_idx = QGroupBox("Índice")
@@ -110,6 +112,7 @@ class TelaPerfil(QWidget):
         self.ultimo_nome.setText(perfil.ultimo_nome_arquivo or "-")
         self.prioridade.setChecked(perfil.prioridade_baixa)
         self.usar_indice.setChecked(perfil.usar_indice)
+        self.usar_ocr.setChecked(perfil.usar_ocr)
         self.devolver.setChecked(perfil.devolver_nuvem)
         self._atualizar_indice()
         self.nome.setFocus()
@@ -148,6 +151,7 @@ class TelaPerfil(QWidget):
         p.pasta_saida = self.saida.text().strip()
         p.prioridade_baixa = self.prioridade.isChecked()
         p.usar_indice = self.usar_indice.isChecked()
+        p.usar_ocr = self.usar_ocr.isChecked()
         p.devolver_nuvem = self.devolver.isChecked()
 
     def _continuar(self) -> None:

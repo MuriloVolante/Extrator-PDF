@@ -79,7 +79,7 @@ class Janela(QMainWindow):
         p = self.perfil
         cfg = ConfigBusca(
             Path(p.ultima_pasta), p.funcionario(), p.exata, p.limiar_aproximada, p.duplex,
-            p.filtro_nome, p.filtro_faixa, p.max_workers,
+            p.filtro_nome, p.filtro_faixa, p.max_workers, p.usar_ocr,
         )
         self.varredura = varredura
         self.pilha.setCurrentWidget(self.tela_progresso)

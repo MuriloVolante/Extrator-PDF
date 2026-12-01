@@ -146,7 +146,8 @@ class TelaProgresso(QWidget):
             self.n_erros += 1
             self._linha(f"[erro] {r.arquivo.name} ({origem}): {r.erro}", erro=True)
         else:
-            sufixo = " (cancelado, parcial)" if r.cancelado else ""
+            sufixo = f" (OCR em {r.paginas_ocr} páginas)" if r.paginas_ocr else ""
+            sufixo += " (cancelado, parcial)" if r.cancelado else ""
             self._linha(f"[{origem}] {r.arquivo.name}: {len(r.paginas)} páginas{sufixo}")
 
     def _tick(self) -> None:

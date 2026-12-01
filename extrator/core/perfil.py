@@ -41,6 +41,7 @@ class Perfil:
     ultimo_nome_arquivo: str = ""
     prioridade_baixa: bool = True
     usar_indice: bool = True
+    usar_ocr: bool = True
     devolver_nuvem: bool = False
 
     def __post_init__(self) -> None:

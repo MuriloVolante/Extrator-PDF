@@ -51,6 +51,7 @@ class ConfigBusca:
     filtro_nome: str = ""
     filtro_faixa: bool = True
     max_workers: int = 4
+    usar_ocr: bool = True
 
     @property
     def limiar(self) -> int:
@@ -74,6 +75,7 @@ class ResultadoArquivo:
     origem: Origem = Origem.DESCONHECIDA
     erro: str = ""
     cancelado: bool = False
+    paginas_ocr: int = 0
 
     @property
     def ok(self) -> bool:

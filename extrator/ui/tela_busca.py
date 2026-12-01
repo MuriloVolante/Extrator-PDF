@@ -19,9 +19,9 @@ from extrator.core.progresso import formatar_bytes
 class _ThreadVarredura(QThread):
     pronta = Signal(object, object, int)
 
-    def __init__(self, params: tuple, indice: Indice | None, parent=None):
+    def __init__(self, params: tuple, indice: Indice | None, com_ocr: bool, parent=None):
         super().__init__(parent)
-        self.params, self.indice = params, indice
+        self.params, self.indice, self.com_ocr = params, indice, com_ocr
 
     def run(self) -> None:
         pasta, filtro, matr, faixa = self.params
@@ -29,7 +29,9 @@ class _ThreadVarredura(QThread):
             v = varrer(Path(pasta), filtro, matr, faixa)
             n_idx = 0
             if self.indice is not None:
-                n_idx = len(self.indice.indexados((c.caminho, c.tamanho, c.mtime_ns) for c in v.candidatos))
+                n_idx = len(
+                    self.indice.indexados(((c.caminho, c.tamanho, c.mtime_ns) for c in v.candidatos), self.com_ocr)
+                )
             self.pronta.emit(self.params, v, n_idx)
         except Exception as e:
             self.pronta.emit(self.params, e, 0)
@@ -113,7 +115,12 @@ class TelaBusca(QWidget):
         self.perfil = perfil
         partes = [x for x in (perfil.nome, perfil.matricula and f"matrícula {perfil.matricula}") if x]
         modo = "exata" if perfil.exata else f"aproximada {perfil.limiar_aproximada}%"
-        extras = [modo, "duplex" if perfil.duplex else "simplex", "com índice" if perfil.usar_indice else "sem índice"]
+        extras = [
+            modo,
+            "duplex" if perfil.duplex else "simplex",
+            "com índice" if perfil.usar_indice else "sem índice",
+            "com OCR" if perfil.usar_ocr else "sem OCR",
+        ]
         self.resumo.setText(" | ".join([" ".join(partes)] + extras))
         self.pasta = perfil.ultima_pasta
         self.rotulo_pasta.setText(self.pasta or "Nenhuma pasta selecionada")
@@ -157,7 +164,9 @@ class TelaBusca(QWidget):
             return
         self.previa.setText("Contando arquivos...")
         self.lista_arquivos.clear()
-        t = _ThreadVarredura(self._params(), self.indice if self.perfil.usar_indice else None, self)
+        t = _ThreadVarredura(
+            self._params(), self.indice if self.perfil.usar_indice else None, self.perfil.usar_ocr, self
+        )
         t.pronta.connect(self._previa_pronta)
         t.finished.connect(lambda: self._threads.remove(t))
         self._threads.append(t)
@@ -211,12 +220,14 @@ class TelaBusca(QWidget):
             return
         p = self.perfil
         try:
-            cfg = ConfigBusca(Path(self.pasta or "."), p.funcionario(), p.exata, p.limiar_aproximada, p.duplex)
+            cfg = ConfigBusca(
+                Path(self.pasta or "."), p.funcionario(), p.exata, p.limiar_aproximada, p.duplex, usar_ocr=p.usar_ocr
+            )
         except ValueError as e:
             QMessageBox.warning(self, "Diagnóstico", str(e))
             return
         self.bt_diag.setEnabled(False)
-        self.bt_diag.setText("Lendo o arquivo (pode baixar da nuvem)...")
+        self.bt_diag.setText("Lendo o arquivo (pode baixar da nuvem e fazer OCR)...")
         t = _ThreadDiagnostico(Path(arq), pagina - 1, Alvo.de(cfg), self)
         t.pronto.connect(self._mostrar_diagnostico)
         t.finished.connect(lambda: self._threads.remove(t))

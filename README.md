@@ -10,7 +10,9 @@ O ganho principal vem do índice local: depois que um arquivo é lido uma vez, o
 2. Abra a pasta na IDE (VS Code, PyCharm etc.).
 3. Abra o arquivo `iniciar.py` e use "Run Python File" (ou o botão de executar).
 
-Na primeira execução, o `iniciar.py` instala sozinho o que faltar (`pymupdf`, `rapidfuzz`, `PySide6`, `psutil`) com `pip --user`. Isso exige acesso ao pypi.org. O PySide6 tem cerca de 200 MB.
+Na primeira execução, o `iniciar.py` instala sozinho o que faltar (`pymupdf`, `rapidfuzz`, `PySide6`, `psutil` e os pacotes `winrt-*` do OCR do Windows) com `pip --user`. Isso exige acesso ao pypi.org. O PySide6 tem cerca de 200 MB. Se os pacotes do OCR não instalarem, o programa abre normalmente, sem OCR.
+
+Para abrir sem a IDE, use o `iniciar.pyw`. A tela de Perfil mostra o texto pronto para criar um atalho que pode ser fixado na barra de tarefas.
 
 Requisitos: Python 3.12 ou superior.
 
@@ -37,6 +39,17 @@ Se já existir um arquivo com o nome escolhido, o programa avisa e não salva.
 | Duplex | Pesquisa só as frentes (páginas 1, 3, 5...) e inclui o verso seguinte sem ler |
 | Filtro | Aplicado só ao nome do arquivo. Arquivos fora do filtro não são abertos |
 | Faixa | Se o nome do arquivo tiver algo como `10000-19999` e a matrícula estiver fora, o arquivo é descartado e registrado no log. Pode ser desligado na tela de busca |
+
+## OCR
+
+Alguns PDFs do acervo são só imagem (digitalizados sem OCR). Nesses, o texto selecionável que aparece no Chrome ou no Edge é OCR feito pelo visualizador na hora, não está no arquivo. O botão "Diagnosticar uma página..." mostra se uma página tem texto gravado.
+
+Com a opção "Usar OCR do Windows" ligada (padrão), páginas sem texto passam pelo OCR que já vem no Windows 10/11 (`Windows.Media.Ocr`), em português, a 200 dpi. Não precisa de administrador nem de internet.
+
+- O OCR roda só na primeira leitura de cada arquivo. O texto vai para o índice e as buscas seguintes não refazem OCR.
+- Arquivos indexados antes sem OCR são reprocessados uma vez quando o OCR está ligado.
+- Se o idioma português do OCR não estiver instalado: Configurações > Hora e idioma > Idioma e região > Português (Brasil) > Opções de idioma > Reconhecimento óptico de caracteres.
+- Se o OCR falhar, o arquivo aparece com erro na tela de progresso e não entra no índice.
 
 ## Onde ficam os dados
 

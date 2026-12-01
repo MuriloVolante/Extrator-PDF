@@ -7,10 +7,25 @@ from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent
 PACOTES = {"pymupdf": "pymupdf", "rapidfuzz": "rapidfuzz", "PySide6": "PySide6", "psutil": "psutil"}
+PACOTES_OCR = {
+    "winrt.windows.foundation": "winrt-Windows.Foundation",
+    "winrt.windows.foundation.collections": "winrt-Windows.Foundation.Collections",
+    "winrt.windows.globalization": "winrt-Windows.Globalization",
+    "winrt.windows.graphics.imaging": "winrt-Windows.Graphics.Imaging",
+    "winrt.windows.media.ocr": "winrt-Windows.Media.Ocr",
+    "winrt.windows.storage.streams": "winrt-Windows.Storage.Streams",
+}
 
 
-def faltando() -> list[str]:
-    return [pacote for modulo, pacote in PACOTES.items() if importlib.util.find_spec(modulo) is None]
+def _existe(modulo: str) -> bool:
+    try:
+        return importlib.util.find_spec(modulo) is not None
+    except ModuleNotFoundError:
+        return False
+
+
+def faltando(pacotes: dict = PACOTES) -> list[str]:
+    return [pacote for modulo, pacote in pacotes.items() if not _existe(modulo)]
 
 
 def instalar(pacotes: list[str]) -> bool:
@@ -24,20 +39,23 @@ def instalar(pacotes: list[str]) -> bool:
         return False
     site.addsitedir(site.getusersitepackages())
     importlib.invalidate_caches()
-    return not faltando()
+    return True
 
 
 if __name__ == "__main__":
     if sys.version_info < (3, 12) and sys.stdout is not None:
         print(f"Aviso: o projeto foi feito para Python 3.12 ou superior. Versão atual: {sys.version.split()[0]}")
     pendentes = faltando()
-    if pendentes and not instalar(pendentes):
+    if pendentes and (not instalar(pendentes) or faltando()):
         msg = "Não foi possível instalar: " + ", ".join(faltando()) + "\nVerifique se a rede da empresa permite acesso ao pypi.org."
         if sys.stdout is None:
             raise RuntimeError(msg)
         print(msg)
         input("Pressione Enter para fechar...")
         sys.exit(1)
+    if sys.platform == "win32" and faltando(PACOTES_OCR):
+        if not instalar(faltando(PACOTES_OCR)) and sys.stdout is not None:
+            print("Aviso: pacotes do OCR do Windows não instalados. A busca funciona, mas sem OCR.")
     sys.path.insert(0, str(RAIZ))
     from extrator.ui.app import main
 
