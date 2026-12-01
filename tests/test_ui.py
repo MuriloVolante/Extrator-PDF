@@ -91,12 +91,17 @@ def test_fluxo_completo(janela):
     ed.visual.mais()
     ed.visual.ajustar("largura")
     ed.nome.setText("resultado")
+    outra = j.saida / "outra"
+    outra.mkdir()
+    ed.destino.setText(str(outra))
+    j.saida = outra
     ed.salvar()
     esperar(lambda: j.pilha.currentWidget() is j.tela_busca)
     destino = j.saida / "resultado.pdf"
     with pymupdf.open(destino) as d:
         assert [p.get_text().strip() for p in d] == ["5555 x", "MARCOS PEREIRA DE SOUZA 5555"]
     assert j.perfil.ultimo_nome_arquivo == "resultado.pdf"
+    assert mod_perfil.carregar(j.caminho_perfil).pasta_saida == str(j.saida)
     assert mod_perfil.carregar(j.caminho_perfil).ultimo_nome_arquivo == "resultado.pdf"
     assert j.tela_busca.filtro.text() == "filiais"
 

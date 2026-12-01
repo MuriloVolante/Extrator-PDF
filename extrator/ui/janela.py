@@ -122,6 +122,7 @@ class Janela(QMainWindow):
 
     def _salvo(self, destino: Path) -> None:
         self.perfil.ultimo_nome_arquivo = destino.name
+        self.perfil.pasta_saida = str(destino.parent)
         self._salvar_perfil()
         msg = f"Arquivo salvo:\n{destino}"
         if self.perfil.devolver_nuvem:
