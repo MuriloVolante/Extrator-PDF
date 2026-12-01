@@ -111,6 +111,8 @@ class _Acumulador:
         self.por_pagina: dict[int, PaginaEncontrada] = {}
 
     def adicionar(self, i: int, texto: str) -> bool:
+        if i in self.por_pagina:
+            return True
         acerto = casar_pagina(texto, self.alvo)
         if acerto:
             motivo, escore, linha = acerto
