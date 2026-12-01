@@ -1,253 +1,109 @@
-<div align="center">
-
 # Extrator de Papeletas
 
-**Milhares de PDFs, um funcionário, um arquivo só.**
+Aplicação desktop (Windows) que localiza as páginas de um funcionário dentro de um acervo de PDFs digitalizados, permite revisar as páginas encontradas e salva um PDF único.
 
-Ferramenta de linha de comando que varre uma árvore de pastas com papeletas
-digitalizadas, encontra as páginas de um funcionário pela matrícula e devolve
-tudo num único PDF.
+O ganho principal vem do índice local: depois que um arquivo é lido uma vez, o texto das páginas fica guardado. Buscas seguintes na mesma pasta, do mesmo ou de outro funcionário, não abrem nem baixam o PDF, mesmo que ele tenha sido devolvido à nuvem pelo OneDrive.
 
-![Python](https://img.shields.io/badge/Python_3.10+-3776AB?logo=python&logoColor=fff)
-![PyMuPDF](https://img.shields.io/badge/PyMuPDF-00A98F?logo=adobeacrobatreader&logoColor=fff)
-![RapidFuzz](https://img.shields.io/badge/RapidFuzz-FF6F00)
-![psutil](https://img.shields.io/badge/psutil-4B8BBE)
-![CLI](https://img.shields.io/badge/CLI-000?logo=windowsterminal&logoColor=fff)
+## Instalação e execução (sem terminal)
 
-</div>
+1. Baixe o repositório (botão "Code" > "Download ZIP" no GitHub, ou pela IDE) e extraia numa pasta local.
+2. Abra a pasta na IDE (VS Code, PyCharm etc.).
+3. Abra o arquivo `iniciar.py` e use "Run Python File" (ou o botão de executar).
 
----
+Na primeira execução, o `iniciar.py` instala sozinho o que faltar (`pymupdf`, `rapidfuzz`, `PySide6`, `psutil`) com `pip --user`. Isso exige acesso ao pypi.org. O PySide6 tem cerca de 200 MB.
 
-## Sumário
+Requisitos: Python 3.12 ou superior.
 
-- [O que é](#o-que-é)
-- [Destaques](#destaques)
-- [Como funciona](#como-funciona)
-- [Regras e limites](#regras-e-limites)
-- [Rodando](#rodando)
-- [Estrutura do projeto](#estrutura-do-projeto)
+## Uso
 
----
-
-## O que é
-
-O arquivo de papeletas é um amontoado de PDFs grandes, organizados por
-cidade e por mês, cada um com centenas de páginas de vários funcionários
-misturados. Achar as páginas de **uma** pessoa significa abrir arquivo por
-arquivo.
-
-O extrator faz isso sozinho: você informa o caminho, o nome e a matrícula; ele
-descarta os arquivos que nem poderiam conter aquela matrícula, lê o resto em
-paralelo, acompanha o progresso por página (não por arquivo) e grava um único
-PDF com todas as páginas encontradas.
-
-```
-============================================================
-      🗂️  EXTRATOR DE PAPELETAS V9 (MODULAR)
-============================================================
-
-📂 Caminho das Papeletas: D:\Papeletas
-👤 Nome do Funcionário: Fulano de Tal
-🔢 Matrícula: 12345
-
-🎯 Busca: 1-Exata 2-Aproximada [1]: 1
-💡 Filtrar por Filial/Empresa (Enter para tudo): Londrina
-
-📂 Mapeando arquivos e aplicando filtros...
-⚖️  Calculando peso das páginas para progresso real...
-
-🔍 Filtro aplicado: 38 arquivos (4.712 páginas totais).
-🚀 Iniciando busca em RAM (Segundo plano)...
-
-[ 12,40%] ✅ Londrina_01.2025_10000-19999.pdf...
-[ 25,07%] ❌ Londrina_02.2025_10000-19999.pdf...
-...
-💾 Gerando arquivo unificado final...
-```
-
----
-
-## Destaques
-
-### 🎯 Filtro antes da leitura
-
-Antes de abrir qualquer PDF, dois cortes reduzem o trabalho:
-
-| Filtro | Como funciona |
+| Tela | O que faz |
 |---|---|
-| **Filial / empresa** | Texto opcional confrontado com o caminho inteiro do arquivo, sem acento e sem caixa |
-| **Faixa de matrícula** | O nome do arquivo tendo algo como `10000-19999`, o arquivo só entra se a matrícula cair dentro da faixa |
+| Perfil | Nome, matrícula, modo de busca (exata 95% ou aproximada com limiar), duplex, filtro por nome de arquivo, número de arquivos em paralelo, pasta de saída, prioridade baixa, uso do índice, devolução à nuvem. Botão para limpar do índice arquivos que não existem mais |
+| Busca | Escolha da pasta. Ao trocar de pasta, pergunta se você quer ajustar o filtro. Prévia por metadados: quantidade, tamanho, quantos na nuvem, quantos já no índice, quantos fora do filtro e da faixa |
+| Progresso | Barra por bytes, estimativa de tempo, contadores, arquivo atual com origem (índice, disco local, nuvem), log por arquivo, cancelar |
+| Editor | Miniaturas com motivo do acerto, visualizador com zoom, remover, reordenar (arrastar ou Ctrl+setas), desfazer e refazer, salvar |
 
-Em um arquivo organizado por faixa, isso costuma eliminar a maior parte dos
-PDFs sem custo nenhum de leitura.
+Atalhos do editor: Delete remove, Ctrl+Z desfaz, Ctrl+Y refaz, Ctrl+roda do mouse dá zoom, PageUp/PageDown e setas esquerda/direita no visualizador trocam de página.
 
-### ⚖️ Progresso por página, não por arquivo
+Se já existir um arquivo com o nome escolhido, o programa avisa e não salva.
 
-Uma passada inicial abre só o cabeçalho de cada PDF candidato para somar as
-páginas. O percentual que aparece durante a busca é a fração de **páginas**
-já lidas — então ele anda parelho com o tempo real, em vez de pular de 10% em
-10% quando um arquivo de 800 páginas termina.
+### Regras de busca
 
-### 🧠 Montagem em RAM
-
-Nenhum arquivo intermediário é escrito em disco. Cada worker monta na memória
-um PDF só com as páginas que casaram, e no final todos são concatenados num
-único arquivo. O disco é tocado uma vez, na gravação final.
-
-### 🐢 Roda em segundo plano
-
-O processo baixa a própria prioridade de CPU ao iniciar
-(`BELOW_NORMAL_PRIORITY_CLASS` no Windows, `nice 10` no resto), para você
-continuar usando a máquina enquanto ele varre o arquivo.
-
-### 🔍 Busca exata ou aproximada
-
-- **Exata:** a matrícula tem que aparecer no texto da página.
-- **Aproximada:** `rapidfuzz.fuzz.partial_ratio` com corte em 75 — pega páginas
-  em que o OCR trocou um dígito.
-
----
-
-## Como funciona
-
-**Stack:** Python 3.10+ · PyMuPDF (`fitz`) para ler e remontar os PDFs ·
-RapidFuzz para a busca aproximada · psutil para a prioridade do processo ·
-`ThreadPoolExecutor` da própria biblioteca padrão. Sem dependência de OCR: o
-texto já tem que estar embutido no PDF.
-
-### Do caminho ao PDF final
-
-```mermaid
-flowchart TD
-    IN["Caminho + nome + matrícula"] --> MAP["rglob *.pdf"]
-    MAP --> F1{"bate o filtro<br/>de filial?"}
-    F1 -- não --> X[descartado]
-    F1 -- sim --> F2{"matrícula dentro<br/>da faixa do nome?"}
-    F2 -- não --> X
-    F2 -- sim --> C["candidatos"]
-    C --> W["calcular_peso_total()<br/>soma de páginas"]
-    W --> P["ThreadPoolExecutor<br/>4 workers"]
-    P --> A["analisar_pdf()<br/>página a página"]
-    A --> M["PDF parcial na RAM"]
-    M --> S["salvar_unificado()"]
-    S --> OUT["RESULTADOS/NOME/PAPELETAS_matricula.pdf"]
-```
-
-### Uma página, do texto ao recorte
-
-```mermaid
-sequenceDiagram
-    autonumber
-    participant W as Worker
-    participant D as PDF (fitz)
-    participant R as ResultadoBusca
-
-    W->>D: abre o arquivo
-    D-->>W: nº de páginas
-    loop cada página
-        W->>D: get_text("text")
-        W->>W: upper() + remover acentos
-        alt busca exata
-            W->>W: matrícula ∈ texto?
-        else busca aproximada
-            W->>W: partial_ratio ≥ 75
-        end
-        opt casou
-            W->>R: guarda o índice da página
-        end
-    end
-    opt alguma página casou
-        W->>W: monta o PDF parcial em memória
-    end
-    W-->>R: ok = True
-```
-
-### Objetos
-
-```mermaid
-classDiagram
-    class Funcionario {
-        str nome
-        str matricula
-        str matricula_limpa
-        nome_normalizado
-        id_display
-    }
-    class ConfigBusca {
-        Path base_dir
-        Path pasta_saida
-        float precisao
-        str termo_filtro
-        int max_workers
-    }
-    class ResultadoBusca {
-        Path pdf_path
-        bool ok
-        list paginas
-        int total_paginas_arquivo
-        documento_virtual
-    }
-    ConfigBusca --> Funcionario
-```
-
----
-
-## Regras e limites
-
-| Regra | Onde |
+| Item | Regra |
 |---|---|
-| Nome **ou** matrícula é obrigatório | `Funcionario.__post_init__` levanta `ValueError` |
-| A busca usa **só a matrícula** | `processor.analisar_pdf` compara `matricula_limpa`; o nome serve apenas para nomear a pasta de saída |
-| A pasta de saída não pode existir | `main.executar` aborta antes de processar, para não misturar extrações |
-| 4 arquivos em paralelo | `ConfigBusca.max_workers` |
-| Papeletas e pastas de resultado ficam fora do Git | `.gitignore` ignora `*.pdf` e pastas de nome maiúsculo na raiz |
+| Matrícula | Casa só com fronteira de dígito: 1234 não casa em 12345. Tolera OCR que troca 0 por "o" e 1 por "i" ou "l" |
+| Nome | Comparado linha a linha. Exige ao menos 2 palavras do nome na mesma linha (preposições não contam). Escore exibido na miniatura |
+| Nome ou matrícula | A página entra se qualquer um casar |
+| Duplex | Pesquisa só as frentes (páginas 1, 3, 5...) e inclui o verso seguinte sem ler |
+| Filtro | Aplicado só ao nome do arquivo. Arquivos fora do filtro não são abertos |
+| Faixa | Se o nome do arquivo tiver algo como `10000-19999` e a matrícula estiver fora, o arquivo é descartado e registrado no log. Pode ser desligado na tela de busca |
 
-> [!IMPORTANT]
-> O PDF precisa ter **camada de texto**. Digitalização sem OCR não é
-> reconhecida e o arquivo sai como não encontrado.
+## Onde ficam os dados
 
-> [!NOTE]
-> Os arquivos chegam ao PDF final na ordem em que os workers terminam
-> (`as_completed`), não em ordem cronológica. Para um resultado ordenado,
-> ordene `resultados_ok` por `pdf_path` antes de chamar `salvar_unificado`.
+| O quê | Local |
+|---|---|
+| Perfil | `perfil.json` na pasta do projeto (fora do Git) |
+| Índice | `%LOCALAPPDATA%\ExtratorPapeletas\indice.db` |
+| Log | `%LOCALAPPDATA%\ExtratorPapeletas\extrator.log` |
 
----
+O índice é cache. Pode ser apagado a qualquer momento; será recriado nas próximas buscas. Um arquivo é considerado inalterado quando caminho, tamanho e data de modificação conferem.
 
-## Rodando
+## Crescimento do índice
 
-### 1. Dependências
+Medido com PDFs sintéticos de texto denso (cerca de 2.600 caracteres por página): 4,85 KB por página no banco, somando texto e índice FTS5.
+
+| Acervo indexado | Tamanho aproximado do banco |
+|---|---|
+| 1.000 páginas | 5 MB |
+| 100.000 páginas | 500 MB |
+| 500.000 páginas | 2,4 GB |
+
+Papeletas reais costumam ter menos texto por página, então o valor real tende a ser menor. Confira o tamanho atual na tela de Perfil.
+
+## Desempenho
+
+Medido neste ambiente de desenvolvimento (Linux, disco local, 5 PDFs sintéticos de 1.000 páginas cada, busca aproximada por nome e matrícula):
+
+| Situação | Tempo |
+|---|---|
+| Primeira busca (lê e indexa 5.000 páginas) | 6,6 s |
+| Segunda busca, pasta já indexada | 0,6 s |
+
+Esses números não incluem download do OneDrive. No seu computador, a primeira busca numa pasta na nuvem é dominada pelo download; a segunda não baixa nada. Os números reais precisam ser medidos aí.
+
+## OneDrive
+
+- O estado de cada arquivo (local ou na nuvem) é lido dos atributos do Windows (`FILE_ATTRIBUTE_OFFLINE`, `FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS`), sem abrir o arquivo. Fora do Windows ou sem esses atributos, o estado aparece como desconhecido.
+- Arquivos na nuvem são lidos em blocos antes de serem abertos, para os downloads rodarem em paralelo e o cancelamento funcionar durante o download.
+- Devolver à nuvem (experimental, desligado por padrão): depois de salvar o PDF, os arquivos que estavam só na nuvem antes da busca e que agora estão locais recebem o atributo "desafixado" (equivalente a `attrib +U -P`), feito direto pela API do Windows, sem abrir prompt de comando. Arquivos marcados como "Sempre manter neste dispositivo" são ignorados. Cada ação vai para o log.
+  - Risco: o atributo só pede ao OneDrive para liberar a cópia local; a cópia na nuvem permanece. O programa nunca altera o conteúdo dos PDFs, então não há alteração local pendente de sincronização. Não encontrei cenário de perda de dados, mas não testei no seu OneDrive.
+
+## Busca pelo SharePoint (Fase G)
+
+Não implementada. Resultado da investigação:
+
+| Ponto | Situação |
+|---|---|
+| Endpoint | `POST /search/query` do Microsoft Graph, ou `GET /drives/{id}/root/search(q='...')` |
+| Escopo delegado | `Files.Read.All` (ou `Sites.Read.All`). Pela documentação, não exige consentimento de administrador |
+| Bloqueio prático | Exige um aplicativo registrado no Entra ID da empresa (client id). Usuário comum só registra se a empresa permitir, e o consentimento do usuário também pode estar desligado pela empresa |
+| Device code | A Microsoft recomenda bloquear esse fluxo e muitas empresas bloqueiam por Acesso Condicional. Mesmo que funcione hoje, pode parar sem aviso |
+
+Num computador restrito, é provável que pelo menos um desses pontos impeça o uso. Alternativa sem permissão nenhuma: pesquisar a matrícula no SharePoint pela web e colar o nome do arquivo encontrado no filtro da tela de busca.
+
+## Estrutura
+
+```
+extrator/
+  core/        núcleo sem interface: modelos, perfil, filtros, busca, índice, documento, OneDrive, progresso
+  ui/          interface PySide6: janela, telas, miniaturas, visualizador, renderização
+  main.py
+iniciar.py     iniciador para rodar pela IDE
+tests/         testes com PDFs sintéticos
+```
+
+## Testes
 
 ```bash
-pip install pymupdf rapidfuzz psutil
-```
-
-### 2. Execução
-
-```bash
-python main.py
-```
-
-Responda aos cinco prompts:
-
-| Prompt | O que informar |
-|---|---|
-| **Caminho das Papeletas** | Pasta raiz; a varredura é recursiva |
-| **Nome do Funcionário** | Vira o nome da pasta de saída |
-| **Matrícula** | É o que de fato é procurado nas páginas |
-| **Busca** | `1` exata (padrão) · `2` aproximada |
-| **Filtrar por Filial/Empresa** | Opcional; Enter varre tudo |
-
-O resultado sai em `RESULTADOS/<NOME>/PAPELETAS_<matrícula>.pdf`, ao lado do
-código.
-
----
-
-## Estrutura do projeto
-
-```
-main.py          # CLI: prompts, filtros, pool de threads e relatório final
-models.py        # Funcionario, ConfigBusca, ResultadoBusca (dataclasses)
-processor.py     # analisar_pdf() e salvar_unificado(): leitura e remontagem
-counter.py       # peso em páginas e percentual de progresso
-utils.py         # acentos, nome de arquivo seguro, prioridade do processo
+python -m pytest
 ```

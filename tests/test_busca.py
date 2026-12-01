@@ -128,3 +128,10 @@ def test_executar_busca_cancelado(pdf, tmp_path):
     ev.set()
     res = executar_busca(cands, ConfigBusca(tmp_path, Funcionario("", "5555")), ev)
     assert all(r.cancelado and not r.paginas for r in res)
+
+
+def test_matricula_ocr_exige_digito_real():
+    a = alvo(matricula="101")
+    assert casa("LOL", a) is None
+    assert casa("MAT lO1", a)[0] is Motivo.MATRICULA
+    assert casa("MAT 1011", a) is None

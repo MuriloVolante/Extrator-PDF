@@ -15,12 +15,13 @@ import logging
 from extrator.core.filtros import Candidato
 from extrator.core.indice import Indice
 from extrator.core.models import ConfigBusca, Motivo, Origem, PaginaEncontrada, ResultadoArquivo
-from extrator.core.texto import normalizar, normalizar_digitos
+from extrator.core.texto import normalizar
 
 STOPWORDS = frozenset({"de", "da", "do", "das", "dos", "e"})
 LIMIAR_TOKEN = 80
 TAM_BLOCO = 8 * 1024 * 1024
 _RE_PALAVRA = re.compile(r"[a-z]+")
+_OCR_DIGITO = {"0": "[0o]", "1": "[1il]"}
 log = logging.getLogger(__name__)
 Avanco = Callable[[Path, float], None]
 
@@ -43,7 +44,8 @@ class Alvo:
     @classmethod
     def de(cls, cfg: ConfigBusca) -> "Alvo":
         matr = cfg.funcionario.matricula_limpa
-        regex = re.compile(rf"(?<!\d){matr}(?!\d)") if matr else None
+        corpo = "".join(_OCR_DIGITO.get(c, c) for c in matr)
+        regex = re.compile(rf"(?<![\doil]){corpo}(?![\doil])") if matr else None
         return cls(regex, tuple(_significativos(cfg.funcionario.nome_normalizado)), cfg.limiar, cfg.duplex)
 
 
@@ -61,13 +63,24 @@ def escore_nome(tokens_nome: tuple[str, ...], linha: str) -> float:
     return fuzz.token_set_ratio(" ".join(tokens_nome), " ".join(tokens_linha)) * presentes / len(tokens_nome)
 
 
+def _pagina_pode_ter_nome(texto: str, tokens_nome: tuple[str, ...]) -> bool:
+    tokens = set(_significativos(texto))
+    presentes = sum(
+        1 for t in tokens_nome
+        if t in tokens or process.extractOne(t, tokens, scorer=fuzz.ratio, score_cutoff=LIMIAR_TOKEN)
+    )
+    return presentes >= min(2, len(tokens_nome))
+
+
 def casar_pagina(texto: str, alvo: Alvo) -> tuple[Motivo, float, str] | None:
     if alvo.regex_matricula:
-        m = alvo.regex_matricula.search(normalizar_digitos(texto))
+        m = next((m for m in alvo.regex_matricula.finditer(texto) if any(c.isdigit() for c in m.group())), None)
         if m:
             ini = texto.rfind("\n", 0, m.start()) + 1
             fim = texto.find("\n", m.end())
             return Motivo.MATRICULA, 100.0, texto[ini : fim if fim >= 0 else None].strip()
+    if not alvo.tokens_nome or not _pagina_pode_ter_nome(texto, alvo.tokens_nome):
+        return None
     melhor, linha_melhor = 0.0, ""
     for linha in texto.splitlines():
         e = escore_nome(alvo.tokens_nome, linha)
