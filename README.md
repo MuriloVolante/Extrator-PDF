@@ -1,130 +1,331 @@
+<div align="center">
+
 # Extrator de Papeletas
 
-Aplicação desktop (Windows) que localiza as páginas de um funcionário dentro de um acervo de PDFs digitalizados, permite revisar as páginas encontradas e salva um PDF único.
+**Milhares de PDFs, um funcionário, um arquivo só.**
 
-O ganho principal vem do índice local: depois que um arquivo é lido uma vez, o texto das páginas fica guardado. Buscas seguintes na mesma pasta, do mesmo ou de outro funcionário, não abrem nem baixam o PDF, mesmo que ele tenha sido devolvido à nuvem pelo OneDrive.
+Aplicação desktop para Windows que varre pastas de papeletas digitalizadas,
+encontra as páginas de um funcionário pelo nome ou pela matrícula, deixa você
+revisar o resultado e salva tudo num único PDF.
 
-## Instalação e execução (sem terminal)
+![Python](https://img.shields.io/badge/Python_3.12+-3776AB?logo=python&logoColor=fff)
+![PySide6](https://img.shields.io/badge/PySide6-41CD52?logo=qt&logoColor=fff)
+![PyMuPDF](https://img.shields.io/badge/PyMuPDF-00A98F?logo=adobeacrobatreader&logoColor=fff)
+![RapidFuzz](https://img.shields.io/badge/RapidFuzz-FF6F00)
+![SQLite](https://img.shields.io/badge/SQLite_FTS5-003B57?logo=sqlite&logoColor=fff)
+![Windows OCR](https://img.shields.io/badge/Windows_OCR-0078D4?logo=windows&logoColor=fff)
 
-1. Baixe o repositório (botão "Code" > "Download ZIP" no GitHub, ou pela IDE) e extraia numa pasta local.
-2. Abra a pasta na IDE (VS Code, PyCharm etc.).
-3. Abra o arquivo `iniciar.py` e use "Run Python File" (ou o botão de executar).
+</div>
 
-Na primeira execução, o `iniciar.py` instala sozinho o que faltar (`pymupdf`, `rapidfuzz`, `PySide6`, `psutil` e os pacotes `winrt-*` do OCR do Windows) com `pip --user`. Isso exige acesso ao pypi.org. O PySide6 tem cerca de 200 MB. Se os pacotes do OCR não instalarem, o programa abre normalmente, sem OCR.
+---
 
-Para abrir sem a IDE, use o `iniciar.pyw`. A tela de Perfil mostra o texto pronto para criar um atalho que pode ser fixado na barra de tarefas.
+## Sumário
 
-Requisitos: Python 3.12 ou superior.
+- [O que é](#o-que-é)
+- [Destaques](#destaques)
+- [Como funciona](#como-funciona)
+- [Regras e limites](#regras-e-limites)
+- [Rodando](#rodando)
+- [Estrutura do projeto](#estrutura-do-projeto)
 
-## Uso
+---
 
-| Tela | O que faz |
+## O que é
+
+O acervo de papeletas fica no OneDrive, organizado por cidade e por mês, em
+PDFs grandes com centenas de páginas de vários funcionários misturados. Achar
+as páginas de **uma** pessoa significa baixar e abrir arquivo por arquivo.
+
+O extrator faz isso sozinho: você preenche o perfil, escolhe a pasta, e ele
+descarta os arquivos que não interessam, lê o resto em paralelo (com OCR quando
+o PDF é só imagem), mostra as páginas encontradas num editor para revisão e
+grava um único PDF.
+
+Cada arquivo lido tem o texto guardado num índice local. A próxima busca na
+mesma pasta, do mesmo ou de outro funcionário, responde em segundos, sem baixar
+nada, mesmo que o arquivo tenha voltado para a nuvem.
+
+```
+Perfil ──> Busca ──> Progresso ──> Editor ──> PDF salvo
+             │           │            │
+             │           │            └─ remover, reordenar, desfazer, zoom
+             │           └─ pausa no primeiro grupo encontrado para conferir
+             └─ prévia: 12 arquivos, 3,4 GB | na nuvem: 10 | já no índice: 5
+```
+
+---
+
+## Destaques
+
+### 🗂️ Índice local
+
+O texto de cada página lida (inclusive o que veio do OCR) vai para um banco
+SQLite com FTS5. Um arquivo é considerado inalterado quando caminho, tamanho e
+data de modificação conferem; nesse caso ele não é aberto nem baixado.
+
+| Situação | Tempo medido (5.000 páginas sintéticas, disco local) |
 |---|---|
-| Perfil | Nome, matrícula, modo de busca (exata 95% ou aproximada com limiar), duplex, filtro por nome de arquivo, número de arquivos em paralelo, pasta de saída, prioridade baixa, uso do índice, devolução à nuvem. Botão para limpar do índice arquivos que não existem mais |
-| Busca | Escolha da pasta. Ao trocar de pasta, pergunta se você quer ajustar o filtro. Prévia por metadados: quantidade, tamanho, quantos na nuvem, quantos já no índice, quantos fora do filtro e da faixa |
-| Progresso | Barra por bytes, estimativa de tempo, contadores, arquivo atual com origem (índice, disco local, nuvem), log por arquivo, cancelar |
-| Editor | Miniaturas com motivo do acerto, visualizador com zoom, remover, reordenar (arrastar ou Ctrl+setas), desfazer e refazer, salvar |
+| Primeira busca, lendo e indexando | 6,6 s |
+| Segunda busca, pasta já indexada | 0,6 s |
 
-### Pausa ao encontrar
+Os números reais dependem do download do OneDrive e do OCR. O log mostra, por
+arquivo, quanto foi de download e quanto foi de leitura.
 
-Com a opção "Pausar a busca ao encontrar um grupo de páginas" ligada (padrão), quando um grupo de páginas seguidas termina, a busca pausa e o editor abre em modo de conferência. Opções: parar a busca e editar o que foi achado, continuar buscando (pergunta de novo no próximo grupo) ou continuar sem perguntar.
+### 🔎 OCR do Windows
 
-Se a busca parar no meio de um arquivo, as páginas já lidas ficam guardadas no índice. Na próxima busca nesse arquivo, essas páginas não passam de novo pelo OCR; só as restantes são lidas. O arquivo ainda precisa ser aberto (e baixado, se estiver na nuvem) para ler o resto.
+Parte do acervo foi digitalizada sem OCR: a página é só imagem. O texto
+selecionável que aparece no Chrome ou no Edge é OCR feito pelo visualizador na
+hora, não está no arquivo. Nessas páginas o programa usa o OCR que já vem no
+Windows 10/11 (`Windows.Media.Ocr`), em português, a 200 dpi. Não precisa de
+administrador nem de internet. O OCR roda só na primeira leitura de cada
+arquivo.
 
-O log mostra, por arquivo, o tempo de download e o tempo de leitura (com OCR), para saber onde o tempo está sendo gasto.
+### ✋ Pausa para conferir
 
-Atalhos do editor: Delete remove, Ctrl+Z desfaz, Ctrl+Y refaz, Ctrl+roda do mouse dá zoom, PageUp/PageDown e setas esquerda/direita no visualizador trocam de página.
+Quando um grupo de páginas seguidas termina, a busca pausa e o editor abre em
+modo de conferência:
 
-Se já existir um arquivo com o nome escolhido, o programa avisa e não salva.
-
-### Regras de busca
-
-| Item | Regra |
+| Botão | Efeito |
 |---|---|
-| Matrícula | Casa só com fronteira de dígito: 1234 não casa em 12345. Tolera OCR que troca 0 por "o" e 1 por "i" ou "l" |
-| Nome | Comparado linha a linha. Exige ao menos 2 palavras do nome na mesma linha (preposições não contam). Escore exibido na miniatura |
-| Nome ou matrícula | A página entra se qualquer um casar |
-| Duplex | Cada página encontrada traz junto a página seguinte como verso. O verso não é avaliado; a busca continua na página depois dele |
-| Filtro | Aplicado só ao nome do arquivo. Arquivos fora do filtro não são abertos |
-| Faixa | Se o nome do arquivo tiver algo como `10000-19999` e a matrícula estiver fora, o arquivo é descartado e registrado no log. Pode ser desligado na tela de busca |
+| É o suficiente, parar a busca | Interrompe e abre o editor com o que foi achado |
+| Continuar buscando | Retoma e pergunta de novo no próximo grupo |
+| Continuar sem perguntar de novo | Retoma até o fim |
 
-## OCR
+Se a busca parar no meio de um arquivo, as páginas já lidas ficam no índice e
+não passam de novo pelo OCR.
 
-Alguns PDFs do acervo são só imagem (digitalizados sem OCR). Nesses, o texto selecionável que aparece no Chrome ou no Edge é OCR feito pelo visualizador na hora, não está no arquivo. O botão "Diagnosticar uma página..." mostra se uma página tem texto gravado.
+### ✂️ Editor antes de salvar
 
-Com a opção "Usar OCR do Windows" ligada (padrão), páginas sem texto passam pelo OCR que já vem no Windows 10/11 (`Windows.Media.Ocr`), em português, a 200 dpi. Não precisa de administrador nem de internet.
+Miniaturas com o motivo do acerto (matrícula exata, nome com escore, ou
+incluída por duplex), visualizador com zoom, remover, reordenar arrastando ou
+com Ctrl+setas, desfazer e refazer. O nome do arquivo vem com o último usado e o
+destino com a última pasta usada.
 
-- O OCR roda só na primeira leitura de cada arquivo. O texto vai para o índice e as buscas seguintes não refazem OCR.
-- Arquivos indexados antes sem OCR são reprocessados uma vez quando o OCR está ligado.
-- Se o idioma português do OCR não estiver instalado: Configurações > Hora e idioma > Idioma e região > Português (Brasil) > Opções de idioma > Reconhecimento óptico de caracteres.
-- Se o OCR falhar, o arquivo aparece com erro na tela de progresso e não entra no índice.
+### 📊 Progresso por bytes
 
-## Onde ficam os dados
+A barra avança pelo tamanho dos arquivos, sem abrir nenhum PDF só para contar.
+A estimativa de tempo usa duas taxas separadas, uma para arquivos locais e
+outra para arquivos na nuvem, e se corrige conforme os arquivos terminam.
+Arquivos resolvidos pelo índice saem da conta na hora.
 
-| O quê | Local |
+### 🩺 Diagnóstico
+
+O botão "Diagnosticar uma página..." mostra o que o programa lê de uma página:
+estrutura do PDF, texto extraído (ou do OCR), onde aparecem os dígitos da
+matrícula e os trechos com maior escore de nome. Serve para entender por que
+uma página casou ou não.
+
+---
+
+## Como funciona
+
+**Stack:** Python 3.12+ · PySide6 para a interface · PyMuPDF para ler,
+renderizar e remontar os PDFs · RapidFuzz para a comparação de nomes · SQLite
+FTS5 para o índice · OCR do Windows via pacotes `winrt` · psutil para a
+prioridade do processo.
+
+### Da pasta ao PDF final
+
+```mermaid
+flowchart TD
+    IN["Perfil + pasta"] --> MAP["lista PDFs<br/>(só metadados)"]
+    MAP --> F1{"nome do arquivo<br/>contém o filtro?"}
+    F1 -- não --> X[descartado]
+    F1 -- sim --> F2{"matrícula dentro<br/>da faixa do nome?"}
+    F2 -- não --> X
+    F2 -- sim --> IDX{"no índice com mesmo<br/>tamanho e data?"}
+    IDX -- sim --> Q["consulta o texto<br/>no banco"]
+    IDX -- não --> P["pool de threads<br/>baixa, lê, OCR"]
+    P --> GRV["grava texto<br/>no índice"]
+    Q --> ED["Editor"]
+    GRV --> ED
+    P -. grupo encontrado .-> PAUSA["pausa para conferir"]
+    PAUSA -. continuar .-> P
+    PAUSA -. suficiente .-> ED
+    ED --> OUT["PDF salvo"]
+```
+
+### Uma página, do texto ao acerto
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant W as Worker
+    participant D as PDF (PyMuPDF)
+    participant O as OCR do Windows
+    participant R as Resultado
+
+    W->>D: get_text()
+    alt página sem texto
+        W->>D: renderiza a 200 dpi
+        W->>O: reconhecer imagem
+        O-->>W: linhas de texto
+    end
+    W->>W: remove acentos, minúsculas
+    alt matrícula com fronteira de dígito
+        W->>R: acerto "matrícula exata"
+    else nome em até 6 linhas seguidas, escore ≥ limiar
+        W->>R: acerto "nome com escore X"
+    end
+    opt duplex ligado e houve acerto
+        W->>R: página seguinte como verso (não avaliada)
+    end
+```
+
+### Objetos
+
+```mermaid
+classDiagram
+    class Funcionario {
+        str nome
+        str matricula
+        matricula_limpa
+        nome_normalizado
+    }
+    class ConfigBusca {
+        Path pasta
+        bool exata
+        int limiar_aproximada
+        bool duplex
+        str filtro_nome
+        bool filtro_faixa
+        int max_workers
+        bool usar_ocr
+    }
+    class PaginaEncontrada {
+        Path arquivo
+        int pagina
+        Motivo motivo
+        float escore
+        str linha
+    }
+    class ResultadoArquivo {
+        Path arquivo
+        list paginas
+        Origem origem
+        str erro
+        bool cancelado
+        int paginas_ocr
+    }
+    ConfigBusca --> Funcionario
+    ResultadoArquivo --> PaginaEncontrada
+```
+
+---
+
+## Regras e limites
+
+| Regra | Onde |
 |---|---|
-| Perfil | `perfil.json` na pasta do projeto (fora do Git) |
+| Nome **ou** matrícula é obrigatório | `Perfil.validar` |
+| Matrícula casa só com fronteira de dígito: 1234 não casa em 12345. Aceita zeros à esquerda e OCR que troca 0 por "o" e 1 por "i" ou "l" | `busca.Alvo` |
+| Nome: exige ao menos 2 palavras do nome (preposições não contam) em até 6 linhas seguidas. Exata = escore 95, aproximada = limiar do perfil | `busca.escore_nome` |
+| A página entra se o nome **ou** a matrícula casar | `busca.casar_pagina` |
+| Duplex: cada página encontrada traz a seguinte como verso, sem avaliá-la; a busca continua depois dela | `busca._Acumulador` |
+| Filtro aplicado só ao **nome** do arquivo; arquivos fora do filtro não são abertos | `filtros.varrer` |
+| Faixa de matrícula no nome (ex.: `90027-90588`) descarta o arquivo se a matrícula estiver fora; pode ser desligada | `filtros.varrer` |
+| Arquivo com o mesmo nome no destino: avisa e não salva | `TelaEditor.salvar` |
+| Erro num arquivo não interrompe a busca; aparece no log | `busca.analisar_pdf` |
+| PDFs, perfil, índice e logs ficam fora do Git | `.gitignore` |
+
+| Dado | Local |
+|---|---|
+| Perfil | `perfil.json` na pasta do projeto |
 | Índice | `%LOCALAPPDATA%\ExtratorPapeletas\indice.db` |
 | Log | `%LOCALAPPDATA%\ExtratorPapeletas\extrator.log` |
 
-O índice é cache. Pode ser apagado a qualquer momento; será recriado nas próximas buscas. Um arquivo é considerado inalterado quando caminho, tamanho e data de modificação conferem.
+O índice ocupa cerca de 5 KB por página de texto denso (500 MB para 100 mil
+páginas). Papeletas reais tendem a ocupar menos. O tamanho atual aparece na tela
+de Perfil, junto com o botão que remove entradas de arquivos que não existem
+mais.
 
-## Crescimento do índice
+> [!IMPORTANT]
+> O índice guarda só texto. Para mostrar e salvar as páginas, o editor abre o
+> PDF de origem; se ele estiver só na nuvem, é baixado nessa hora.
 
-Medido com PDFs sintéticos de texto denso (cerca de 2.600 caracteres por página): 4,85 KB por página no banco, somando texto e índice FTS5.
+> [!NOTE]
+> Num arquivo que está na nuvem, o OneDrive baixa o arquivo inteiro antes da
+> primeira página ser lida. A pausa economiza OCR, não download.
 
-| Acervo indexado | Tamanho aproximado do banco |
+> [!NOTE]
+> "Devolver à nuvem" (experimental, desligado por padrão) marca como
+> desafixados, depois de salvar, só os arquivos que estavam na nuvem antes da
+> busca. Equivale a `attrib +U -P`, feito pela API do Windows. Arquivos marcados
+> como "Sempre manter neste dispositivo" são ignorados.
+
+> [!NOTE]
+> A busca pelo índice do SharePoint (Microsoft Graph) não foi implementada:
+> exige um aplicativo registrado no Entra ID da empresa, e o login por device
+> code costuma ser bloqueado em computadores corporativos. Alternativa: pesquisar
+> a matrícula no SharePoint pela web e colar o nome do arquivo no filtro.
+
+---
+
+## Rodando
+
+### 1. Primeira execução
+
+Abra a pasta do projeto na IDE e execute o `iniciar.py` ("Run Python File").
+Ele instala o que faltar com `pip --user` (exige acesso ao pypi.org):
+`pymupdf`, `rapidfuzz`, `PySide6`, `psutil` e os pacotes `winrt-*` do OCR. Se o
+OCR não instalar, o programa abre sem OCR.
+
+Se o diagnóstico disser que falta o idioma do OCR, instale em:
+Configurações > Hora e idioma > Idioma e região > Português (Brasil) > Opções de idioma > Reconhecimento óptico de caracteres.
+
+### 2. Uso diário, sem a IDE
+
+| Arquivo | Uso |
 |---|---|
-| 1.000 páginas | 5 MB |
-| 100.000 páginas | 500 MB |
-| 500.000 páginas | 2,4 GB |
+| `iniciar.py` | Abre com terminal; mostra instalação e erros. Fechar a IDE fecha o programa |
+| `iniciar.pyw` | Abre sem terminal e sem depender da IDE |
 
-Papeletas reais costumam ter menos texto por página, então o valor real tende a ser menor. Confira o tamanho atual na tela de Perfil.
+A tela de Perfil mostra o texto pronto para criar um atalho do `iniciar.pyw`:
+Área de trabalho > botão direito > Novo > Atalho > colar > Concluir. Depois,
+botão direito no atalho > Mostrar mais opções > Fixar na barra de tarefas.
 
-## Desempenho
+### 3. Telas
 
-Medido neste ambiente de desenvolvimento (Linux, disco local, 5 PDFs sintéticos de 1.000 páginas cada, busca aproximada por nome e matrícula):
-
-| Situação | Tempo |
+| Tela | O que informar ou fazer |
 |---|---|
-| Primeira busca (lê e indexa 5.000 páginas) | 6,6 s |
-| Segunda busca, pasta já indexada | 0,6 s |
+| **Perfil** | Nome, matrícula, exata ou aproximada, duplex, filtro, arquivos em paralelo (1 ou 2 atrapalha menos a rede), OCR, pausa, índice |
+| **Busca** | Selecionar a pasta. A lista mostra os PDFs; os cinza estão fora do filtro ou da faixa (passe o mouse para ver o motivo). Duplo clique usa o nome como filtro. Passe o mouse no "Buscar" se ele estiver desabilitado |
+| **Progresso** | Acompanhar ou cancelar. O log mostra a origem de cada arquivo: índice, disco local ou nuvem |
+| **Editor** | Revisar, ajustar o nome e salvar |
 
-Esses números não incluem download do OneDrive. No seu computador, a primeira busca numa pasta na nuvem é dominada pelo download; a segunda não baixa nada. Os números reais precisam ser medidos aí.
+Atalhos do editor: Delete remove, Ctrl+Z desfaz, Ctrl+Y refaz, Ctrl+setas
+movem, Ctrl+roda do mouse dá zoom, PageUp/PageDown trocam de página.
 
-## OneDrive
-
-- O estado de cada arquivo (local ou na nuvem) é lido dos atributos do Windows (`FILE_ATTRIBUTE_OFFLINE`, `FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS`), sem abrir o arquivo. Fora do Windows ou sem esses atributos, o estado aparece como desconhecido.
-- Arquivos na nuvem são lidos em blocos antes de serem abertos, para os downloads rodarem em paralelo e o cancelamento funcionar durante o download.
-- Devolver à nuvem (experimental, desligado por padrão): depois de salvar o PDF, os arquivos que estavam só na nuvem antes da busca e que agora estão locais recebem o atributo "desafixado" (equivalente a `attrib +U -P`), feito direto pela API do Windows, sem abrir prompt de comando. Arquivos marcados como "Sempre manter neste dispositivo" são ignorados. Cada ação vai para o log.
-  - Risco: o atributo só pede ao OneDrive para liberar a cópia local; a cópia na nuvem permanece. O programa nunca altera o conteúdo dos PDFs, então não há alteração local pendente de sincronização. Não encontrei cenário de perda de dados, mas não testei no seu OneDrive.
-
-## Busca pelo SharePoint (Fase G)
-
-Não implementada. Resultado da investigação:
-
-| Ponto | Situação |
-|---|---|
-| Endpoint | `POST /search/query` do Microsoft Graph, ou `GET /drives/{id}/root/search(q='...')` |
-| Escopo delegado | `Files.Read.All` (ou `Sites.Read.All`). Pela documentação, não exige consentimento de administrador |
-| Bloqueio prático | Exige um aplicativo registrado no Entra ID da empresa (client id). Usuário comum só registra se a empresa permitir, e o consentimento do usuário também pode estar desligado pela empresa |
-| Device code | A Microsoft recomenda bloquear esse fluxo e muitas empresas bloqueiam por Acesso Condicional. Mesmo que funcione hoje, pode parar sem aviso |
-
-Num computador restrito, é provável que pelo menos um desses pontos impeça o uso. Alternativa sem permissão nenhuma: pesquisar a matrícula no SharePoint pela web e colar o nome do arquivo encontrado no filtro da tela de busca.
-
-## Estrutura
-
-```
-extrator/
-  core/        núcleo sem interface: modelos, perfil, filtros, busca, índice, documento, OneDrive, progresso
-  ui/          interface PySide6: janela, telas, miniaturas, visualizador, renderização
-  main.py
-iniciar.py     iniciador para rodar pela IDE
-tests/         testes com PDFs sintéticos
-```
-
-## Testes
+### 4. Testes
 
 ```bash
 python -m pytest
+```
+
+---
+
+## Estrutura do projeto
+
+```
+iniciar.py               # iniciador: instala dependências e abre o programa
+iniciar.pyw              # mesmo iniciador, sem terminal
+extrator/
+  main.py                # ponto de entrada
+  core/                  # núcleo, sem interface
+    models.py            # Funcionario, ConfigBusca, PaginaEncontrada, ResultadoArquivo
+    perfil.py            # perfil.json com valores padrão e validação
+    filtros.py           # varredura por metadados, filtro por nome e por faixa
+    busca.py             # leitura, OCR, casamento de nome e matrícula, duplex, pausa, diagnóstico
+    indice.py            # SQLite FTS5, migração, índice parcial, limpeza de órfãos
+    ocr.py               # OCR do Windows (Windows.Media.Ocr)
+    documento.py         # gravação do PDF final página a página
+    onedrive.py          # estado local ou nuvem, devolução à nuvem
+    progresso.py         # estimativa por bytes com taxas separadas
+    texto.py             # normalização de texto
+  ui/                    # interface PySide6
+    app.py, janela.py    # aplicação, janela e navegação entre telas
+    tela_perfil.py, tela_busca.py, tela_progresso.py, tela_editor.py
+    render.py            # renderização em segundo plano com cache
+    widgets/             # miniaturas e visualizador
+tests/                   # testes com PDFs sintéticos
 ```
