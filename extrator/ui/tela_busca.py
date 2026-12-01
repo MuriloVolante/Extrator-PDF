@@ -136,8 +136,12 @@ class TelaBusca(QWidget):
         matr = self.perfil.funcionario().matricula_limpa if self.perfil else ""
         return (self.pasta, self.filtro.text().strip(), matr, self.faixa.isChecked())
 
+    def _estado_buscar(self, habilitado: bool, dica: str) -> None:
+        self.bt_buscar.setEnabled(habilitado)
+        self.bt_buscar.setToolTip(dica)
+
     def _agendar(self) -> None:
-        self.bt_buscar.setEnabled(False)
+        self._estado_buscar(False, "Atualizando a contagem de arquivos...")
         self._debounce.start()
 
     def _selecionar_pasta(self) -> None:
@@ -155,14 +159,16 @@ class TelaBusca(QWidget):
             self.filtro.selectAll()
 
     def _atualizar_previa(self) -> None:
-        self.bt_buscar.setEnabled(False)
         if not self.pasta:
             self.previa.setText("Selecione a pasta das papeletas.")
+            self._estado_buscar(False, "Selecione a pasta das papeletas.")
             return
         if not Path(self.pasta).is_dir():
             self.previa.setText("A pasta selecionada não existe.")
+            self._estado_buscar(False, "A pasta selecionada não existe. Selecione outra.")
             return
         self.previa.setText("Contando arquivos...")
+        self._estado_buscar(False, "Contando arquivos...")
         self.lista_arquivos.clear()
         t = _ThreadVarredura(
             self._params(), self.indice if self.perfil.usar_indice else None, self.perfil.usar_ocr, self
@@ -177,6 +183,7 @@ class TelaBusca(QWidget):
             return
         if isinstance(v, Exception):
             self.previa.setText(f"Erro ao listar a pasta: {v}")
+            self._estado_buscar(False, f"Erro ao listar a pasta: {v}")
             return
         self.varredura, self._params_varredura = v, params
         linhas = [
@@ -190,6 +197,8 @@ class TelaBusca(QWidget):
         self.previa.setText("\n".join(linhas))
         self.previa.setToolTip("\n".join(f"{p.name}: {m}" for p, m in v.fora_da_faixa))
         candidatos = {c.caminho for c in v.candidatos}
+        motivos = {p: f"Descartado pela faixa: {m}. Para incluir, desmarque a opção da faixa." for p, m in v.fora_da_faixa}
+        filtro = params[1]
         self.lista_arquivos.clear()
         for p in v.todos:
             try:
@@ -198,10 +207,28 @@ class TelaBusca(QWidget):
                 nome = p.name
             it = QListWidgetItem(nome)
             it.setData(256, p.stem)
-            if p not in candidatos:
+            if p in candidatos:
+                it.setToolTip("Será pesquisado. Duplo clique usa o nome como filtro.")
+            else:
                 it.setForeground(QColor("#888888"))
+                it.setToolTip(motivos.get(p, f'Fora do filtro: o nome não contém "{filtro}".'))
             self.lista_arquivos.addItem(it)
-        self.bt_buscar.setEnabled(bool(v.candidatos))
+        if v.candidatos:
+            self._estado_buscar(True, f"Pesquisar em {len(v.candidatos)} arquivos.")
+            return
+        if not v.todos:
+            dica = "Nenhum PDF nesta pasta."
+        else:
+            partes = []
+            if v.fora_do_filtro:
+                partes.append(f'{v.fora_do_filtro} com nome que não contém o filtro "{filtro}": altere ou apague o filtro')
+            if v.fora_da_faixa:
+                partes.append(
+                    f"{len(v.fora_da_faixa)} descartados porque a faixa de matrícula no nome do arquivo não inclui "
+                    f"a matrícula {params[2]}: desmarque \"Descartar arquivos cuja faixa...\" para incluir"
+                )
+            dica = "Nenhum arquivo para pesquisar.\n" + "\n".join(partes)
+        self._estado_buscar(False, dica)
 
     def _buscar(self) -> None:
         if not self.varredura or self._params_varredura != self._params():

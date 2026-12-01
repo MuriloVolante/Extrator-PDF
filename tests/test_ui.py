@@ -142,3 +142,22 @@ def test_pausa_ao_encontrar(janela):
     esperar(lambda: j.pilha.currentWidget() is j.tela_editor and not j.tela_editor.previa)
     assert not j.tela_progresso.rodando
     assert ed.bt_salvar.isEnabled()
+
+
+def test_dica_do_buscar_explica_faixa(janela, tmp_path):
+    j = janela
+    pasta = tmp_path / "faixa"
+    pasta.mkdir()
+    (pasta / "X - 90027 -90588 - 11.2025.pdf").write_bytes(b"x")
+    j.perfil.ultima_pasta = str(pasta)
+    j.perfil.filtro_nome = ""
+    j.tela_perfil.carregar(j.perfil)
+    j.tela_perfil._continuar()
+    tb = j.tela_busca
+    esperar(lambda: tb.lista_arquivos.count() == 1)
+    assert not tb.bt_buscar.isEnabled()
+    assert "faixa de matrícula" in tb.bt_buscar.toolTip() and "5555" in tb.bt_buscar.toolTip()
+    assert "90027-90588" in tb.lista_arquivos.item(0).toolTip()
+    tb.faixa.setChecked(False)
+    esperar(lambda: tb.bt_buscar.isEnabled())
+    assert "1 arquivos" in tb.bt_buscar.toolTip()
