@@ -233,21 +233,56 @@ def executar_busca(
     return resultados
 
 
+def _estrutura(doc: "pymupdf.Document", pg: "pymupdf.Page") -> dict:
+    conteudo = b""
+    try:
+        conteudo = pg.read_contents() or b""
+        for x in pg.get_xobjects():
+            conteudo += doc.xref_stream(x[0]) or b""
+    except Exception:
+        pass
+    amostra = []
+    for i in range(min(len(doc), 10)):
+        amostra.append(len((doc[i].get_text("text") or "").strip()))
+    meta = doc.metadata or {}
+    return {
+        "Programa que gerou": f"{meta.get('creator') or '-'} / {meta.get('producer') or '-'}",
+        "Fontes na página": len(pg.get_fonts(full=True)),
+        "Comandos de texto na página (BT)": len(re.findall(rb"\bBT\b", conteudo)),
+        "Imagens na página": len(pg.get_images(full=True)),
+        "Anotações na página": len(list(pg.annots() or [])),
+        "Rotação / área": f"{pg.rotation} / {tuple(round(v) for v in pg.mediabox)}",
+        "Caracteres nas 10 primeiras páginas": amostra,
+    }
+
+
 def diagnosticar(caminho: Path, pagina: int, alvo: Alvo) -> str:
     with TRAVA_PDF, pymupdf.open(caminho) as doc:
         total = len(doc)
         if not 0 <= pagina < total:
             return f"O arquivo tem {total} páginas. Página {pagina + 1} não existe."
-        bruto = doc[pagina].get_text("text") or ""
+        pg = doc[pagina]
+        bruto = pg.get_text("text") or ""
+        estrutura = _estrutura(doc, pg)
     texto = normalizar(bruto)
     linhas = [x for x in bruto.splitlines() if x.strip()]
     saida = [
         f"Arquivo: {Path(caminho).name}",
         f"Página {pagina + 1} de {total}",
         f"Caracteres extraídos: {len(bruto.strip())} | Linhas com texto: {len(linhas)}",
+        "",
+        "Estrutura do PDF:",
+        *(f"  {k}: {v}" for k, v in estrutura.items()),
+        "",
     ]
     if not bruto.strip():
-        saida.append("NENHUM TEXTO EXTRAÍDO: a página não tem camada de texto legível pelo programa.")
+        if not estrutura["Comandos de texto na página (BT)"] and not estrutura["Fontes na página"]:
+            saida.append(
+                "NENHUM TEXTO NO ARQUIVO: a página é só imagem. O texto selecionável que aparece no visualizador "
+                "foi gerado pelo próprio visualizador (OCR na hora), não está gravado no PDF."
+            )
+        else:
+            saida.append("NENHUM TEXTO EXTRAÍDO, mas o PDF tem comandos de texto. Envie este diagnóstico.")
         return "\n".join(saida)
     acerto = casar_pagina(texto, alvo)
     saida.append(f"Resultado: {'ENCONTRADA por ' + acerto[0].value + f' (escore {acerto[1]:.0f})' if acerto else 'NÃO ENCONTRADA'}")
