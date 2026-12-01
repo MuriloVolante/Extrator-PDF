@@ -1,6 +1,7 @@
 import os
 import re
 import threading
+import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
@@ -25,6 +26,7 @@ _RE_PALAVRA = re.compile(r"[a-z]+")
 _OCR_DIGITO = {"0": "[0o]", "1": "[1il]"}
 log = logging.getLogger(__name__)
 Avanco = Callable[[Path, float], None]
+Grupo = Callable[[Path | None, list[PaginaEncontrada]], None]
 
 
 class Cancelado(Exception):
@@ -121,12 +123,25 @@ def analisar_textos(textos: list[str], alvo: Alvo, arquivo: Path) -> list[Pagina
     return [p for i, t in enumerate(textos) for p in _paginas_da(i, t, alvo, arquivo, total)]
 
 
-def _hidratar(caminho: Path, cancelar: threading.Event, ao_ler: Callable[[int], None] | None) -> None:
+def _checar(cancelar: threading.Event, pausa: threading.Event | None) -> float:
+    inicio = time.monotonic()
+    while pausa is not None and pausa.is_set() and not cancelar.is_set():
+        cancelar.wait(0.1)
+    if cancelar.is_set():
+        raise Cancelado
+    return time.monotonic() - inicio
+
+
+def _hidratar(
+    caminho: Path,
+    cancelar: threading.Event,
+    ao_ler: Callable[[int], None] | None,
+    pausa: threading.Event | None = None,
+) -> None:
     buf = bytearray(TAM_BLOCO)
     with open(caminho, "rb", buffering=0) as f:
         while n := f.readinto(buf):
-            if cancelar.is_set():
-                raise Cancelado
+            _checar(cancelar, pausa)
             if ao_ler:
                 ao_ler(n)
 
@@ -150,9 +165,16 @@ def analisar_pdf(
     cancelar: threading.Event,
     pre_ler: bool = False,
     ao_avanco: Avanco | None = None,
+    pausa: threading.Event | None = None,
+    ao_grupo: Grupo | None = None,
+    prefixo: list[str] | None = None,
 ) -> tuple[ResultadoArquivo, list[str] | None]:
     res = ResultadoArquivo(Path(caminho))
     peso_leitura = 0.0
+    prefixo = prefixo or []
+    textos: list[str] = []
+    pausado = 0.0
+    t0 = time.monotonic()
     try:
         if pre_ler:
             tamanho = max(os.path.getsize(caminho), 1)
@@ -165,28 +187,44 @@ def analisar_pdf(
                 if ao_avanco:
                     ao_avanco(res.arquivo, peso_leitura * min(lido / tamanho, 1.0))
 
-            _hidratar(caminho, cancelar, ao_ler)
+            _hidratar(caminho, cancelar, ao_ler, pausa)
+            res.segundos_download = time.monotonic() - t0
+        t1 = time.monotonic()
         with TRAVA_PDF:
             doc = pymupdf.open(caminho)
         try:
             total = res.total_paginas = len(doc)
-            textos = []
+            em_grupo = False
             for i in range(total):
-                if cancelar.is_set():
-                    raise Cancelado
-                bruto, via_ocr = texto_da_pagina(doc, i, alvo.ocr)
-                res.paginas_ocr += via_ocr
-                texto = normalizar(bruto)
+                pausado += _checar(cancelar, pausa)
+                if i < len(prefixo):
+                    texto = prefixo[i]
+                else:
+                    bruto, via_ocr = texto_da_pagina(doc, i, alvo.ocr)
+                    res.paginas_ocr += via_ocr
+                    texto = normalizar(bruto)
                 textos.append(texto)
-                res.paginas.extend(_paginas_da(i, texto, alvo, res.arquivo, total))
+                novas = _paginas_da(i, texto, alvo, res.arquivo, total)
+                res.paginas.extend(novas)
+                if not (alvo.duplex and i % 2):
+                    if novas:
+                        em_grupo = True
+                    elif em_grupo:
+                        em_grupo = False
+                        if ao_grupo:
+                            ao_grupo(res.arquivo, list(res.paginas))
                 if ao_avanco:
                     ao_avanco(res.arquivo, peso_leitura + (1 - peso_leitura) * (i + 1) / total)
+            if em_grupo and ao_grupo:
+                ao_grupo(res.arquivo, list(res.paginas))
         finally:
+            res.segundos_leitura = time.monotonic() - t1 - pausado
             with TRAVA_PDF:
                 doc.close()
         return res, textos
     except Cancelado:
         res.cancelado = True
+        return res, textos or None
     except Exception as e:
         res.erro = f"{type(e).__name__}: {e}"
     return res, None
@@ -209,18 +247,36 @@ def _do_indice(c: Candidato, alvo: Alvo, indice: Indice) -> ResultadoArquivo | N
 
 
 def _processar(
-    c: Candidato, alvo: Alvo, cancelar: threading.Event, indice: Indice | None, ao_avanco: Avanco | None
+    c: Candidato,
+    alvo: Alvo,
+    cancelar: threading.Event,
+    indice: Indice | None,
+    ao_avanco: Avanco | None,
+    pausa: threading.Event | None,
+    ao_grupo: Grupo | None,
 ) -> ResultadoArquivo:
-    if cancelar.is_set():
+    try:
+        _checar(cancelar, pausa)
+    except Cancelado:
         return ResultadoArquivo(c.caminho, origem=_origem(c), cancelado=True)
     if ao_avanco:
         ao_avanco(c.caminho, 0.0)
-    res, textos = analisar_pdf(c.caminho, alvo, cancelar, c.na_nuvem is not False, ao_avanco)
+    prefixo = []
+    if indice is not None:
+        try:
+            prefixo = indice.prefixo(c.caminho, c.tamanho, c.mtime_ns, alvo.ocr)
+        except Exception as e:
+            log.warning("Falha ao consultar o índice parcial %s: %s", c.caminho.name, e)
+    res, textos = analisar_pdf(
+        c.caminho, alvo, cancelar, c.na_nuvem is not False, ao_avanco, pausa, ao_grupo, prefixo
+    )
     res.origem = _origem(c)
-    if indice is not None and textos is not None:
+    res.paginas_reaproveitadas = min(len(prefixo), len(textos or []))
+    if indice is not None and textos and len(textos) > len(prefixo):
         try:
             sem_texto = 0 if alvo.ocr else sum(1 for t in textos if not t.strip())
-            indice.gravar(c.caminho, c.tamanho, c.mtime_ns, textos, sem_texto)
+            completo = not res.cancelado and len(textos) == res.total_paginas
+            indice.gravar(c.caminho, c.tamanho, c.mtime_ns, textos, sem_texto, completo)
         except Exception as e:
             log.warning("Falha ao gravar no índice %s: %s", c.caminho.name, e)
     return res
@@ -233,6 +289,8 @@ def executar_busca(
     ao_resultado: Callable[[ResultadoArquivo], None] | None = None,
     indice: Indice | None = None,
     ao_avanco: Avanco | None = None,
+    pausa: threading.Event | None = None,
+    ao_grupo: Grupo | None = None,
 ) -> list[ResultadoArquivo]:
     alvo = Alvo.de(cfg)
     resultados = []
@@ -246,7 +304,11 @@ def executar_busca(
         if ao_resultado:
             ao_resultado(r)
     with ThreadPoolExecutor(max_workers=cfg.max_workers) as ex:
-        futuros = [ex.submit(_processar, c, alvo, cancelar, indice, ao_avanco) for c in pendentes]
+        if ao_grupo and pendentes and any(r.paginas for r in resultados):
+            ao_grupo(None, [])
+        futuros = [
+            ex.submit(_processar, c, alvo, cancelar, indice, ao_avanco, pausa, ao_grupo) for c in pendentes
+        ]
         for f in as_completed(futuros):
             r = f.result()
             resultados.append(r)

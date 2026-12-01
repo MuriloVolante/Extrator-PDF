@@ -44,6 +44,7 @@ class TelaPerfil(QWidget):
             lb.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.prioridade = QCheckBox("Aplicar prioridade baixa ao processo durante a busca")
         self.usar_indice = QCheckBox("Usar índice")
+        self.pausar = QCheckBox("Pausar a busca ao encontrar um grupo de páginas, para eu conferir")
         self.usar_ocr = QCheckBox("Usar OCR do Windows nas páginas sem texto (lento na primeira leitura de cada arquivo)")
         self.devolver = QCheckBox("Devolver à nuvem os arquivos baixados pela busca (experimental)")
 
@@ -61,6 +62,7 @@ class TelaPerfil(QWidget):
         form.addRow("", self.prioridade)
         form.addRow("", self.usar_indice)
         form.addRow("", self.usar_ocr)
+        form.addRow("", self.pausar)
         form.addRow("", self.devolver)
 
         grupo_idx = QGroupBox("Índice")
@@ -113,6 +115,7 @@ class TelaPerfil(QWidget):
         self.prioridade.setChecked(perfil.prioridade_baixa)
         self.usar_indice.setChecked(perfil.usar_indice)
         self.usar_ocr.setChecked(perfil.usar_ocr)
+        self.pausar.setChecked(perfil.pausar_ao_encontrar)
         self.devolver.setChecked(perfil.devolver_nuvem)
         self._atualizar_indice()
         self.nome.setFocus()
@@ -152,6 +155,7 @@ class TelaPerfil(QWidget):
         p.prioridade_baixa = self.prioridade.isChecked()
         p.usar_indice = self.usar_indice.isChecked()
         p.usar_ocr = self.usar_ocr.isChecked()
+        p.pausar_ao_encontrar = self.pausar.isChecked()
         p.devolver_nuvem = self.devolver.isChecked()
 
     def _continuar(self) -> None:

@@ -65,6 +65,11 @@ class Estimador:
                 self.taxa[a.nuvem] = amostra
                 self.medido[a.nuvem] = True
 
+    def deslocar(self, segundos: float) -> None:
+        for a in self.arquivos.values():
+            if a.inicio is not None and not a.fim:
+                a.inicio += segundos
+
     def percentual(self) -> float:
         total = self.total
         pct = 100.0 if total == 0 else 100.0 * self.feito / total

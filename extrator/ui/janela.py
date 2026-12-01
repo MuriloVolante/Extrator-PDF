@@ -46,6 +46,9 @@ class Janela(QMainWindow):
         self.tela_busca.editar_perfil.connect(self.ir_perfil)
         self.tela_busca.buscar.connect(self._buscar)
         self.tela_progresso.concluido.connect(self._busca_concluida)
+        self.tela_progresso.pausou.connect(self._pausou)
+        self.tela_editor.continuar.connect(self._continuar)
+        self.tela_editor.parar.connect(self._parar)
         self.tela_editor.salvo.connect(self._salvo)
         self.tela_editor.descartado.connect(self.ir_busca)
         self.ir_perfil()
@@ -83,7 +86,23 @@ class Janela(QMainWindow):
         )
         self.varredura = varredura
         self.pilha.setCurrentWidget(self.tela_progresso)
-        self.tela_progresso.iniciar(varredura, cfg, self.indice if p.usar_indice else None, p.prioridade_baixa)
+        self.tela_progresso.iniciar(
+            varredura, cfg, self.indice if p.usar_indice else None, p.prioridade_baixa, p.pausar_ao_encontrar
+        )
+
+    def _pausou(self, paginas: list) -> None:
+        self.tela_editor.mostrar_previa(paginas)
+        self.pilha.setCurrentWidget(self.tela_editor)
+
+    def _continuar(self, perguntar: bool) -> None:
+        self.tela_editor.fechar_render()
+        self.pilha.setCurrentWidget(self.tela_progresso)
+        self.tela_progresso.continuar(perguntar)
+
+    def _parar(self) -> None:
+        self.tela_editor.fechar_render()
+        self.pilha.setCurrentWidget(self.tela_progresso)
+        self.tela_progresso.parar()
 
     def _busca_concluida(self, resultados: list, cancelado: bool) -> None:
         paginas = [pg for r in resultados for pg in r.paginas]

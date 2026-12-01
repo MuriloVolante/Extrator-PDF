@@ -9,7 +9,7 @@ from pathlib import Path
 
 log = logging.getLogger(__name__)
 
-VERSAO = 2
+VERSAO = 3
 _BITS_PAGINA = 20
 
 
@@ -73,6 +73,12 @@ class Indice:
                     self._con.execute("UPDATE arquivos SET sem_texto=? WHERE id=?", (n, aid))
                 self._con.execute("PRAGMA user_version=2")
                 self._con.execute("COMMIT")
+                versao = 2
+            if versao < 3:
+                self._con.execute("BEGIN IMMEDIATE")
+                self._con.execute("ALTER TABLE arquivos ADD COLUMN completo INTEGER NOT NULL DEFAULT 1")
+                self._con.execute("PRAGMA user_version=3")
+                self._con.execute("COMMIT")
 
     def fechar(self) -> None:
         with self._trava:
@@ -81,12 +87,22 @@ class Indice:
     def localizar(self, caminho: Path, tamanho: int, mtime_ns: int, com_ocr: bool = False) -> int | None:
         with self._trava:
             linha = self._con.execute(
-                "SELECT id, sem_texto FROM arquivos WHERE caminho=? AND tamanho=? AND mtime_ns=?",
+                "SELECT id, sem_texto FROM arquivos WHERE caminho=? AND tamanho=? AND mtime_ns=? AND completo=1",
                 (chave(caminho), tamanho, mtime_ns),
             ).fetchone()
         if not linha or (com_ocr and linha[1] > 0):
             return None
         return linha[0]
+
+    def prefixo(self, caminho: Path, tamanho: int, mtime_ns: int, com_ocr: bool = False) -> list[str]:
+        with self._trava:
+            linha = self._con.execute(
+                "SELECT id, sem_texto FROM arquivos WHERE caminho=? AND tamanho=? AND mtime_ns=? AND completo=0",
+                (chave(caminho), tamanho, mtime_ns),
+            ).fetchone()
+        if not linha or (com_ocr and linha[1] > 0):
+            return []
+        return self.textos(linha[0])
 
     def textos(self, arquivo_id: int) -> list[str]:
         ini = arquivo_id << _BITS_PAGINA
@@ -102,7 +118,9 @@ class Indice:
         self._con.execute("DELETE FROM paginas_fts WHERE rowid BETWEEN ? AND ?", (ini, ini + (1 << _BITS_PAGINA) - 1))
         self._con.execute("DELETE FROM arquivos WHERE id=?", (arquivo_id,))
 
-    def gravar(self, caminho: Path, tamanho: int, mtime_ns: int, textos: list[str], sem_texto: int = 0) -> int:
+    def gravar(
+        self, caminho: Path, tamanho: int, mtime_ns: int, textos: list[str], sem_texto: int = 0, completo: bool = True
+    ) -> int:
         if len(textos) >= 1 << _BITS_PAGINA:
             raise ValueError("Arquivo com páginas demais para o índice.")
         k = chave(caminho)
@@ -113,9 +131,9 @@ class Indice:
                 if antigo:
                     self._apagar(antigo[0])
                 cur = self._con.execute(
-                    "INSERT INTO arquivos(caminho, tamanho, mtime_ns, total_paginas, indexado_em, sem_texto) "
-                    "VALUES (?,?,?,?,?,?)",
-                    (k, tamanho, mtime_ns, len(textos), time.time(), sem_texto),
+                    "INSERT INTO arquivos(caminho, tamanho, mtime_ns, total_paginas, indexado_em, sem_texto, completo) "
+                    "VALUES (?,?,?,?,?,?,?)",
+                    (k, tamanho, mtime_ns, len(textos), time.time(), sem_texto, int(completo)),
                 )
                 aid = cur.lastrowid
                 base = aid << _BITS_PAGINA

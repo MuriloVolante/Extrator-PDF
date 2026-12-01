@@ -52,12 +52,15 @@ def _botao(texto: str, slot, dica: str = "") -> QPushButton:
 class TelaEditor(QWidget):
     salvo = Signal(Path)
     descartado = Signal()
+    continuar = Signal(bool)
+    parar = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.render = Renderizador(self)
         self.modelo: ModeloPaginas | None = None
         self.pilha = QUndoStack(self)
+        self.previa = False
         self._salvando: _ThreadSalvar | None = None
 
         self.lista = ListaMiniaturas()
@@ -125,7 +128,22 @@ class TelaEditor(QWidget):
         rodape.addWidget(self.bt_salvar)
         rodape.addWidget(self.bt_descartar)
 
+        self.faixa_previa = QWidget()
+        self.faixa_previa.setStyleSheet("background:#fff4c2; color:#000;")
+        self.rot_previa = QLabel()
+        fp = QHBoxLayout(self.faixa_previa)
+        fp.addWidget(self.rot_previa, 1)
+        for texto, slot in (
+            ("É o suficiente, parar a busca", self.parar.emit),
+            ("Continuar buscando", lambda: self.continuar.emit(True)),
+            ("Continuar sem perguntar de novo", lambda: self.continuar.emit(False)),
+        ):
+            fp.addWidget(_botao(texto, slot))
+        self.faixa_previa.hide()
+        self._editaveis = [col_lista.layout().itemAt(0).layout(), rodape]
+
         lay = QVBoxLayout(self)
+        lay.addWidget(self.faixa_previa)
         lay.addWidget(div, 1)
         lay.addLayout(rodape)
 
@@ -139,7 +157,29 @@ class TelaEditor(QWidget):
         ):
             QShortcut(tecla, self, slot, context=Qt.ShortcutContext.WidgetWithChildrenShortcut)
 
+    def _definir_previa(self, previa: bool) -> None:
+        self.previa = previa
+        self.faixa_previa.setVisible(previa)
+        for layout in self._editaveis:
+            for i in range(layout.count()):
+                w = layout.itemAt(i).widget()
+                if w is not None:
+                    w.setEnabled(not previa)
+        self.lista.setDragEnabled(not previa)
+        if not previa:
+            self.bt_desfazer.setEnabled(self.pilha.canUndo())
+            self.bt_refazer.setEnabled(self.pilha.canRedo())
+            self._atualizar_contador()
+
+    def mostrar_previa(self, paginas: list[PaginaEncontrada]) -> None:
+        self.carregar(paginas, "", "")
+        self.rot_previa.setText(
+            f"Busca pausada. Encontrei {len(paginas)} páginas até agora. Confira e escolha se a busca continua."
+        )
+        self._definir_previa(True)
+
     def carregar(self, paginas: list[PaginaEncontrada], ultimo_nome: str, pasta_saida: str) -> None:
+        self._definir_previa(False)
         self.fechar_render()
         self.render = Renderizador(self)
         self.visual.trocar_render(self.render)
@@ -187,6 +227,8 @@ class TelaEditor(QWidget):
         self._atualizar_contador()
 
     def remover(self) -> None:
+        if self.previa:
+            return
         linhas = self.lista.linhas_selecionadas()
         if not linhas:
             return
@@ -195,6 +237,8 @@ class TelaEditor(QWidget):
         self.pilha.push(_ComandoLista(self, antes, depois, [], f"Remover {len(linhas)} páginas"))
 
     def mover(self, linhas: list[int], destino: int) -> None:
+        if self.previa:
+            return
         antes = self.itens()
         depois = mover(antes, linhas, destino)
         if depois != antes:

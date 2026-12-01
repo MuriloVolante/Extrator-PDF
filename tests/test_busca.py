@@ -96,7 +96,7 @@ class CancelaApos(threading.Event):
 def test_cancelamento_entre_paginas_mantem_parcial(pdf):
     p = pdf("c.pdf", ["5555", "x", "5555", "x"])
     res, textos = analisar_pdf(p, alvo(matricula="5555"), CancelaApos(2))
-    assert res.cancelado and textos is None
+    assert res.cancelado and [t.strip() for t in textos] == ["5555", "x"]
     assert [x.pagina for x in res.paginas] == [0]
 
 
@@ -155,3 +155,30 @@ def test_diagnostico(pdf):
     r = diagnosticar(p, 0, alvo(nome="Marcos Pereira de Souza", matricula="1234"))
     assert "NÃO ENCONTRADA" in r and "'12.34'" in r.replace("...", "") or "12.34" in r
     assert "não existe" in diagnosticar(p, 9, alvo(matricula="1"))
+
+
+def test_grupo_dispara_e_pausa(pdf):
+    p = pdf("g.pdf", ["x", "5555", "5555", "y", "z", "5555"])
+    pausa, cancelar = threading.Event(), threading.Event()
+    grupos = []
+
+    def ao_grupo(arq, paginas):
+        grupos.append([x.pagina for x in paginas])
+        pausa.set()
+        threading.Timer(0.2, pausa.clear).start()
+
+    res, textos = analisar_pdf(p, alvo(matricula="5555"), cancelar, pausa=pausa, ao_grupo=ao_grupo)
+    assert grupos == [[1, 2], [1, 2, 5]]
+    assert len(textos) == 6 and not res.cancelado
+
+
+def test_grupo_cancelado_durante_pausa(pdf):
+    p = pdf("g.pdf", ["5555", "y", "z", "5555"])
+    pausa, cancelar = threading.Event(), threading.Event()
+
+    def ao_grupo(arq, paginas):
+        pausa.set()
+        threading.Timer(0.2, cancelar.set).start()
+
+    res, textos = analisar_pdf(p, alvo(matricula="5555"), cancelar, pausa=pausa, ao_grupo=ao_grupo)
+    assert res.cancelado and [x.pagina for x in res.paginas] == [0] and [t.strip() for t in textos] == ["5555", "y"]

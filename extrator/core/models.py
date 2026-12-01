@@ -76,6 +76,9 @@ class ResultadoArquivo:
     erro: str = ""
     cancelado: bool = False
     paginas_ocr: int = 0
+    paginas_reaproveitadas: int = 0
+    segundos_download: float = 0.0
+    segundos_leitura: float = 0.0
 
     @property
     def ok(self) -> bool:

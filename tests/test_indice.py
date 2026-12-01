@@ -96,3 +96,27 @@ def test_cancelado_nao_indexa(indice, pdf, tmp_path):
     ev.set()
     busca.executar_busca(varrer(tmp_path).candidatos, ConfigBusca(tmp_path, Funcionario("", "5555")), ev, indice=indice)
     assert indice.estatisticas()["arquivos"] == 0
+
+
+def test_parcial_reaproveita_paginas(indice, pdf, tmp_path, monkeypatch):
+    pdf("a.pdf", ["5555", "x", "y", "5555"])
+    cfg = ConfigBusca(tmp_path, Funcionario("", "5555"))
+    pausa, cancelar = threading.Event(), threading.Event()
+
+    def parar(arq, paginas):
+        cancelar.set()
+
+    r1 = busca.executar_busca(varrer(tmp_path).candidatos, cfg, cancelar, indice=indice, pausa=pausa, ao_grupo=parar)
+    assert r1[0].cancelado and [p.pagina for p in r1[0].paginas] == [0]
+    c = varrer(tmp_path).candidatos[0]
+    assert indice.localizar(c.caminho, c.tamanho, c.mtime_ns) is None
+    assert [t.strip() for t in indice.prefixo(c.caminho, c.tamanho, c.mtime_ns)] == ["5555", "x"]
+
+    lidas = []
+    real = busca.texto_da_pagina
+    monkeypatch.setattr(busca, "texto_da_pagina", lambda d, i, o: (lidas.append(i), real(d, i, o))[1])
+    r2 = busca.executar_busca(varrer(tmp_path).candidatos, cfg, threading.Event(), indice=indice)
+    assert lidas == [2, 3] and r2[0].paginas_reaproveitadas == 2
+    assert [p.pagina for p in r2[0].paginas] == [0, 3]
+    assert indice.localizar(c.caminho, c.tamanho, c.mtime_ns) is not None
+    assert indice.prefixo(c.caminho, c.tamanho, c.mtime_ns) == []

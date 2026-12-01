@@ -25,6 +25,14 @@ Requisitos: Python 3.12 ou superior.
 | Progresso | Barra por bytes, estimativa de tempo, contadores, arquivo atual com origem (índice, disco local, nuvem), log por arquivo, cancelar |
 | Editor | Miniaturas com motivo do acerto, visualizador com zoom, remover, reordenar (arrastar ou Ctrl+setas), desfazer e refazer, salvar |
 
+### Pausa ao encontrar
+
+Com a opção "Pausar a busca ao encontrar um grupo de páginas" ligada (padrão), quando um grupo de páginas seguidas termina, a busca pausa e o editor abre em modo de conferência. Opções: parar a busca e editar o que foi achado, continuar buscando (pergunta de novo no próximo grupo) ou continuar sem perguntar.
+
+Se a busca parar no meio de um arquivo, as páginas já lidas ficam guardadas no índice. Na próxima busca nesse arquivo, essas páginas não passam de novo pelo OCR; só as restantes são lidas. O arquivo ainda precisa ser aberto (e baixado, se estiver na nuvem) para ler o resto.
+
+O log mostra, por arquivo, o tempo de download e o tempo de leitura (com OCR), para saber onde o tempo está sendo gasto.
+
 Atalhos do editor: Delete remove, Ctrl+Z desfaz, Ctrl+Y refaz, Ctrl+roda do mouse dá zoom, PageUp/PageDown e setas esquerda/direita no visualizador trocam de página.
 
 Se já existir um arquivo com o nome escolhido, o programa avisa e não salva.
