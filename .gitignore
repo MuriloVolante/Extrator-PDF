@@ -26,3 +26,11 @@ ENV/
 # Logs and temporary files
 *.log
 requirements.txt
+
+# Dados pessoais e índice
+perfil.json
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
