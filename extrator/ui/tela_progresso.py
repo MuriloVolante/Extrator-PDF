@@ -8,7 +8,7 @@ from pathlib import Path
 from PySide6.QtCore import QThread, QTimer, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPlainTextEdit, QProgressBar, QPushButton, QVBoxLayout, QWidget
 
-from extrator.core.busca import executar_busca
+from extrator.core.busca import executar_busca, indexar
 from extrator.core.filtros import Varredura
 from extrator.core.indice import Indice
 from extrator.core.models import ConfigBusca, Origem, PaginaEncontrada, ResultadoArquivo
@@ -44,9 +44,10 @@ class ThreadBusca(QThread):
 
     def __init__(
         self, varredura: Varredura, cfg: ConfigBusca, indice: Indice | None, prioridade_baixa: bool,
-        perguntar: bool, parent=None,
+        perguntar: bool, so_indexar: bool = False, parent=None,
     ):
         super().__init__(parent)
+        self.so_indexar = so_indexar
         self.varredura, self.cfg, self.indice, self.prioridade_baixa = varredura, cfg, indice, prioridade_baixa
         self.perguntar = perguntar
         self.cancelar = threading.Event()
@@ -87,6 +88,12 @@ class ThreadBusca(QThread):
         if self.prioridade_baixa:
             aplicar_prioridade(True)
         try:
+            if self.so_indexar:
+                self.resultados = indexar(
+                    self.varredura.candidatos, self.cfg.usar_ocr, self.cfg.max_workers, self.cancelar, self.indice,
+                    self._ao_resultado, self._avanco, self.pausa,
+                )
+                return
             self.resultados = executar_busca(
                 self.varredura.candidatos, self.cfg, self.cancelar, self._ao_resultado, self.indice, self._avanco,
                 self.pausa, self._ao_grupo,
@@ -130,6 +137,7 @@ class TelaProgresso(QWidget):
         self._timer = QTimer(self, interval=250)
         self._timer.timeout.connect(self._tick)
         self.thread: ThreadBusca | None = None
+        self.so_indexar = False
 
     @property
     def rodando(self) -> bool:
@@ -137,8 +145,9 @@ class TelaProgresso(QWidget):
 
     def iniciar(
         self, varredura: Varredura, cfg: ConfigBusca, indice: Indice | None, prioridade_baixa: bool,
-        perguntar: bool = True,
+        perguntar: bool = True, so_indexar: bool = False,
     ) -> None:
+        self.so_indexar = so_indexar
         self.est = Estimador(varredura.candidatos, cfg.max_workers)
         self.origem = {c.caminho: c for c in varredura.candidatos}
         self.em_andamento: dict[Path, float] = {}
@@ -150,7 +159,7 @@ class TelaProgresso(QWidget):
         self.barra.setValue(0)
         self.bt_cancelar.setEnabled(True)
         self.bt_cancelar.setText("Cancelar")
-        self.thread = ThreadBusca(varredura, cfg, indice, prioridade_baixa, perguntar, self)
+        self.thread = ThreadBusca(varredura, cfg, indice, prioridade_baixa, perguntar, so_indexar, self)
         self._inicio_pausa: float | None = None
         self.thread.pausou.connect(self._pausou)
         self.thread.resultado.connect(self._resultado)
@@ -173,7 +182,7 @@ class TelaProgresso(QWidget):
         if r.cancelado and not r.paginas:
             return
         self.n_feitos += 1
-        self.n_paginas += len(r.paginas)
+        self.n_paginas += r.total_paginas if self.so_indexar else len(r.paginas)
         origem = ORIGEM_TEXTO[r.origem]
         if r.erro:
             self.n_erros += 1
@@ -191,7 +200,12 @@ class TelaProgresso(QWidget):
             if r.cancelado:
                 detalhes.append("busca interrompida neste arquivo")
             sufixo = f" ({', '.join(detalhes)})" if detalhes else ""
-            self._linha(f"[{origem}] {r.arquivo.name}: {len(r.paginas)} páginas{sufixo}")
+            if not self.so_indexar:
+                self._linha(f"[{origem}] {r.arquivo.name}: {len(r.paginas)} páginas{sufixo}")
+            elif r.origem is Origem.INDICE:
+                self._linha(f"[índice] {r.arquivo.name}: já estava no índice")
+            else:
+                self._linha(f"[{origem}] {r.arquivo.name}: {r.total_paginas} páginas indexadas{sufixo}")
 
     def _tick(self) -> None:
         if self.thread is None:
@@ -207,7 +221,8 @@ class TelaProgresso(QWidget):
             ajuste = "" if any(self.est.medido.values()) else ", ainda sem medição"
             self.eta.setText(f"Tempo restante estimado: {formatar_tempo(seg)}{ajuste}")
         self.contadores.setText(
-            f"Arquivos: {self.n_feitos}/{self.n_total} | Páginas encontradas: {self.n_paginas} | Com erro: {self.n_erros}"
+            f"Arquivos: {self.n_feitos}/{self.n_total} | "
+            f"{'Páginas indexadas' if self.so_indexar else 'Páginas encontradas'}: {self.n_paginas} | Com erro: {self.n_erros}"
         )
         if self.em_andamento:
             partes = []

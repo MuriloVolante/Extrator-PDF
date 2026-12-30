@@ -2,16 +2,18 @@ import logging
 import sys
 from pathlib import Path
 
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction
-from PySide6.QtWidgets import QMainWindow, QMessageBox, QStackedWidget
+from PySide6.QtWidgets import QApplication, QFileDialog, QMainWindow, QMessageBox, QStackedWidget
 
 from extrator.core import onedrive, perfil as mod_perfil
-from extrator.core.filtros import Varredura
-from extrator.core.indice import Indice
-from extrator.core.models import ConfigBusca
+from extrator.core.filtros import Varredura, varrer
+from extrator.core.indice import Indice, chave as _chave
+from extrator.core.models import ConfigBusca, Funcionario, Origem
+from extrator.core.progresso import formatar_bytes
 from extrator.ui.tela_busca import TelaBusca
+from extrator.ui.tela_config import DialogoConfig
 from extrator.ui.tela_editor import TelaEditor
-from extrator.ui.tela_perfil import TelaPerfil
 from extrator.ui.tela_progresso import TelaProgresso
 
 log = logging.getLogger(__name__)
@@ -27,23 +29,25 @@ class Janela(QMainWindow):
         self.indice = indice or Indice()
         self.varredura: Varredura | None = None
 
-        self.tela_perfil = TelaPerfil(self.indice)
         self.tela_busca = TelaBusca(self.indice)
         self.tela_progresso = TelaProgresso()
         self.tela_editor = TelaEditor()
         self.pilha = QStackedWidget()
-        for t in (self.tela_perfil, self.tela_busca, self.tela_progresso, self.tela_editor):
+        for t in (self.tela_busca, self.tela_progresso, self.tela_editor):
             self.pilha.addWidget(t)
         self.setCentralWidget(self.pilha)
 
         barra = self.addToolBar("Principal")
         barra.setMovable(False)
-        self.acao_perfil = QAction("Perfil", self)
-        self.acao_perfil.triggered.connect(self.ir_perfil)
-        barra.addAction(self.acao_perfil)
+        self.acao_config = QAction("Configurações", self)
+        self.acao_config.triggered.connect(self.abrir_config)
+        self.acao_indexar = QAction("Carregar índices", self)
+        self.acao_indexar.setToolTip("Lê todos os PDFs de uma pasta e grava o texto no índice, sem buscar nada")
+        self.acao_indexar.triggered.connect(self.carregar_indices)
+        self.acoes = (self.acao_config, self.acao_indexar, self.tela_busca.acao_diag)
+        for a in self.acoes:
+            barra.addAction(a)
 
-        self.tela_perfil.concluido.connect(self._perfil_ok)
-        self.tela_busca.editar_perfil.connect(self.ir_perfil)
         self.tela_busca.buscar.connect(self._buscar)
         self.tela_progresso.concluido.connect(self._busca_concluida)
         self.tela_progresso.pausou.connect(self._pausou)
@@ -51,7 +55,8 @@ class Janela(QMainWindow):
         self.tela_editor.parar.connect(self._parar)
         self.tela_editor.salvo.connect(self._salvo)
         self.tela_editor.descartado.connect(self.ir_busca)
-        self.ir_perfil()
+        self.pilha.currentChanged.connect(lambda _: self._atualizar_acoes())
+        self.ir_busca()
 
     def _salvar_perfil(self) -> None:
         try:
@@ -62,20 +67,65 @@ class Janela(QMainWindow):
     def _ocupado(self) -> bool:
         return self.pilha.currentWidget() in (self.tela_progresso, self.tela_editor)
 
-    def ir_perfil(self) -> None:
-        if self._ocupado():
-            QMessageBox.information(self, "Perfil", "Termine ou descarte a busca atual antes de editar o perfil.")
-            return
-        self.tela_perfil.carregar(self.perfil)
-        self.pilha.setCurrentWidget(self.tela_perfil)
+    def _atualizar_acoes(self) -> None:
+        livre = not self._ocupado()
+        for a in (self.acao_config, self.acao_indexar):
+            a.setEnabled(livre)
+        if self.tela_busca.acao_diag.text() == "Diagnosticar página":
+            self.tela_busca.acao_diag.setEnabled(livre)
 
     def ir_busca(self) -> None:
         self.tela_busca.carregar(self.perfil)
         self.pilha.setCurrentWidget(self.tela_busca)
 
-    def _perfil_ok(self) -> None:
+    def abrir_config(self) -> None:
+        if self._ocupado():
+            return
+        self.tela_busca.preencher()
+        if DialogoConfig(self.perfil, self.indice, self).exec():
+            self._salvar_perfil()
+            self.ir_busca()
+
+    def carregar_indices(self) -> None:
+        if self._ocupado():
+            return
+        self.tela_busca.preencher()
         self._salvar_perfil()
-        self.ir_busca()
+        p = self.perfil
+        d = QFileDialog.getExistingDirectory(self, "Pasta para carregar no índice", p.ultima_pasta or str(Path.home()))
+        if not d:
+            return
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            v = varrer(Path(d), "", "", False)
+            ja = self.indice.indexados(((c.caminho, c.tamanho, c.mtime_ns) for c in v.candidatos), p.usar_ocr)
+        except OSError as e:
+            QMessageBox.warning(self, "Carregar índices", f"Erro ao listar a pasta:\n{e}")
+            return
+        finally:
+            QApplication.restoreOverrideCursor()
+        if not v.candidatos:
+            QMessageBox.information(self, "Carregar índices", "Nenhum PDF nesta pasta.")
+            return
+        faltam = [c for c in v.candidatos if _chave(c.caminho) not in ja]
+        if not faltam:
+            QMessageBox.information(self, "Carregar índices", f"Os {len(v.candidatos)} PDFs desta pasta já estão no índice.")
+            return
+        na_nuvem = sum(1 for c in faltam if c.na_nuvem)
+        texto = (
+            f"{d}\n\n{len(v.candidatos)} PDFs, {formatar_bytes(v.total_bytes)}\n"
+            f"Já no índice: {len(v.candidatos) - len(faltam)}\n"
+            f"A ler: {len(faltam)}, {formatar_bytes(sum(c.tamanho for c in faltam))}"
+            + (f" ({na_nuvem} na nuvem, serão baixados)" if na_nuvem else "")
+            + f"\nOCR: {'ligado' if p.usar_ocr else 'desligado'}\n\nIniciar?"
+        )
+        if QMessageBox.question(self, "Carregar índices", texto) != QMessageBox.StandardButton.Yes:
+            return
+        v.candidatos = faltam
+        cfg = ConfigBusca(Path(d), Funcionario(matricula="0"), max_workers=p.max_workers, usar_ocr=p.usar_ocr)
+        self.varredura = v
+        self.pilha.setCurrentWidget(self.tela_progresso)
+        self.tela_progresso.iniciar(v, cfg, self.indice, p.prioridade_baixa, False, so_indexar=True)
 
     def _buscar(self, varredura: Varredura) -> None:
         self._salvar_perfil()
@@ -104,7 +154,30 @@ class Janela(QMainWindow):
         self.pilha.setCurrentWidget(self.tela_progresso)
         self.tela_progresso.parar()
 
+    def _indexacao_concluida(self, resultados: list, cancelado: bool) -> None:
+        gravados = self.indice.indexados(
+            ((c.caminho, c.tamanho, c.mtime_ns) for c in self.varredura.candidatos), self.perfil.usar_ocr
+        )
+        completos = [r for r in resultados if r.origem is not Origem.INDICE and not r.erro and not r.cancelado]
+        lidos = [r for r in completos if _chave(r.arquivo) in gravados]
+        erros = [r for r in resultados if r.erro]
+        msg = (
+            ("Indexação cancelada." if cancelado else "Indexação concluída.")
+            + f"\n{len(lidos)} arquivos lidos, {sum(r.total_paginas for r in lidos)} páginas gravadas no índice."
+        )
+        if len(lidos) < len(completos):
+            msg += f"\n{len(completos) - len(lidos)} arquivos foram lidos mas não gravados no índice. Veja o extrator.log."
+        if erros:
+            msg += f"\n{len(erros)} arquivos com erro:\n" + "\n".join(f"{r.arquivo.name}: {r.erro}" for r in erros[:10])
+        if self.perfil.devolver_nuvem:
+            msg += "\n\n" + self._devolver_nuvem()
+        QMessageBox.information(self, "Carregar índices", msg)
+        self.ir_busca()
+
     def _busca_concluida(self, resultados: list, cancelado: bool) -> None:
+        if self.tela_progresso.so_indexar:
+            self._indexacao_concluida(resultados, cancelado)
+            return
         paginas = [pg for r in resultados for pg in r.paginas]
         erros = [r for r in resultados if r.erro]
         if not paginas:

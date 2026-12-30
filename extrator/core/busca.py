@@ -291,28 +291,37 @@ def _processar(
     return res
 
 
-def executar_busca(
+def _executar(
     candidatos: list[Candidato],
-    cfg: ConfigBusca,
+    alvo: Alvo,
+    max_workers: int,
     cancelar: threading.Event,
-    ao_resultado: Callable[[ResultadoArquivo], None] | None = None,
-    indice: Indice | None = None,
-    ao_avanco: Avanco | None = None,
-    pausa: threading.Event | None = None,
-    ao_grupo: Grupo | None = None,
+    ao_resultado: Callable[[ResultadoArquivo], None] | None,
+    indice: Indice | None,
+    ao_avanco: Avanco | None,
+    pausa: threading.Event | None,
+    ao_grupo: Grupo | None,
+    so_indexar: bool,
 ) -> list[ResultadoArquivo]:
-    alvo = Alvo.de(cfg)
     resultados = []
     pendentes = []
     for c in candidatos:
-        r = _do_indice(c, alvo, indice) if indice is not None else None
+        r = None
+        if so_indexar:
+            try:
+                if indice.localizar(c.caminho, c.tamanho, c.mtime_ns, alvo.ocr) is not None:
+                    r = ResultadoArquivo(c.caminho, origem=Origem.INDICE)
+            except Exception as e:
+                log.warning("Falha ao consultar o índice para %s: %s", c.caminho.name, e)
+        elif indice is not None:
+            r = _do_indice(c, alvo, indice)
         if r is None:
             pendentes.append(c)
             continue
         resultados.append(r)
         if ao_resultado:
             ao_resultado(r)
-    with ThreadPoolExecutor(max_workers=cfg.max_workers) as ex:
+    with ThreadPoolExecutor(max_workers=max_workers) as ex:
         if ao_grupo and pendentes and any(r.paginas for r in resultados):
             ao_grupo(None, [])
         futuros = [
@@ -325,6 +334,35 @@ def executar_busca(
                 ao_resultado(r)
     resultados.sort(key=lambda r: str(r.arquivo).lower())
     return resultados
+
+
+def executar_busca(
+    candidatos: list[Candidato],
+    cfg: ConfigBusca,
+    cancelar: threading.Event,
+    ao_resultado: Callable[[ResultadoArquivo], None] | None = None,
+    indice: Indice | None = None,
+    ao_avanco: Avanco | None = None,
+    pausa: threading.Event | None = None,
+    ao_grupo: Grupo | None = None,
+) -> list[ResultadoArquivo]:
+    return _executar(
+        candidatos, Alvo.de(cfg), cfg.max_workers, cancelar, ao_resultado, indice, ao_avanco, pausa, ao_grupo, False
+    )
+
+
+def indexar(
+    candidatos: list[Candidato],
+    usar_ocr: bool,
+    max_workers: int,
+    cancelar: threading.Event,
+    indice: Indice,
+    ao_resultado: Callable[[ResultadoArquivo], None] | None = None,
+    ao_avanco: Avanco | None = None,
+    pausa: threading.Event | None = None,
+) -> list[ResultadoArquivo]:
+    alvo = Alvo(None, (), 100, False, usar_ocr)
+    return _executar(candidatos, alvo, max_workers, cancelar, ao_resultado, indice, ao_avanco, pausa, None, True)
 
 
 def _estrutura(doc: "pymupdf.Document", pg: "pymupdf.Page") -> dict:

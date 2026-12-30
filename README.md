@@ -36,7 +36,7 @@ O acervo de papeletas fica no OneDrive, organizado por cidade e por mês, em
 PDFs grandes com centenas de páginas de vários funcionários misturados. Achar
 as páginas de **uma** pessoa significa baixar e abrir arquivo por arquivo.
 
-O extrator faz isso sozinho: você preenche o perfil, escolhe a pasta, e ele
+O extrator faz isso sozinho: você informa o funcionário, escolhe a pasta, e ele
 descarta os arquivos que não interessam, lê o resto em paralelo (com OCR quando
 o PDF é só imagem), mostra as páginas encontradas num editor para revisão e
 grava um único PDF.
@@ -46,11 +46,11 @@ mesma pasta, do mesmo ou de outro funcionário, responde em segundos, sem baixar
 nada, mesmo que o arquivo tenha voltado para a nuvem.
 
 ```
-Perfil ──> Busca ──> Progresso ──> Editor ──> PDF salvo
-             │           │            │
-             │           │            └─ remover, reordenar, desfazer, zoom
-             │           └─ pausa no primeiro grupo encontrado para conferir
-             └─ prévia: 12 arquivos, 3,4 GB | na nuvem: 10 | já no índice: 5
+Busca ──> Progresso ──> Editor ──> PDF salvo
+  │           │            │
+  │           │            └─ remover, reordenar, desfazer, zoom
+  │           └─ pausa no primeiro grupo encontrado para conferir
+  └─ prévia: 12 arquivos, 3,4 GB | na nuvem: 10 | já no índice: 5
 ```
 
 ---
@@ -67,6 +67,11 @@ data de modificação conferem; nesse caso ele não é aberto nem baixado.
 |---|---|
 | Primeira busca, lendo e indexando | 6,6 s |
 | Segunda busca, pasta já indexada | 0,6 s |
+
+O botão **Carregar índices** lê todos os PDFs de uma pasta (e subpastas) e só
+grava o índice, sem buscar ninguém. Arquivos já indexados são pulados e, se for
+cancelado, continua de onde parou. Renomear, mover ou alterar um arquivo faz ele
+ser lido de novo.
 
 Os números reais dependem do download do OneDrive e do OCR. O log mostra, por
 arquivo, quanto foi de download e quanto foi de leitura.
@@ -110,7 +115,7 @@ Arquivos resolvidos pelo índice saem da conta na hora.
 
 ### 🩺 Diagnóstico
 
-O botão "Diagnosticar uma página..." mostra o que o programa lê de uma página:
+O botão "Diagnosticar página" mostra o que o programa lê de uma página:
 estrutura do PDF, texto extraído (ou do OCR), onde aparecem os dígitos da
 matrícula e os trechos com maior escore de nome. Serve para entender por que
 uma página casou ou não.
@@ -235,9 +240,9 @@ classDiagram
 | Log | `%LOCALAPPDATA%\ExtratorPapeletas\extrator.log` |
 
 O índice ocupa cerca de 5 KB por página de texto denso (500 MB para 100 mil
-páginas). Papeletas reais tendem a ocupar menos. O tamanho atual aparece na tela
-de Perfil, junto com o botão que remove entradas de arquivos que não existem
-mais.
+páginas). Papeletas reais tendem a ocupar menos. O tamanho atual aparece em
+Configurações > Índice, junto com o botão que remove entradas de arquivos que
+não existem mais.
 
 > [!IMPORTANT]
 > O índice guarda só texto. Para mostrar e salvar as páginas, o editor abre o
@@ -249,8 +254,8 @@ mais.
 
 > [!NOTE]
 > "Devolver à nuvem" (experimental, desligado por padrão) marca como
-> desafixados, depois de salvar, só os arquivos que estavam na nuvem antes da
-> busca. Equivale a `attrib +U -P`, feito pela API do Windows. Arquivos marcados
+> desafixados, depois de salvar ou de carregar índices, só os arquivos que
+> estavam na nuvem antes. Equivale a `attrib +U -P`, feito pela API do Windows. Arquivos marcados
 > como "Sempre manter neste dispositivo" são ignorados.
 
 > [!NOTE]
@@ -280,7 +285,7 @@ Configurações > Hora e idioma > Idioma e região > Português (Brasil) > Opç�
 | `iniciar.py` | Abre com terminal; mostra instalação e erros. Fechar a IDE fecha o programa |
 | `iniciar.pyw` | Abre sem terminal e sem depender da IDE |
 
-A tela de Perfil mostra o texto pronto para criar um atalho do `iniciar.pyw`:
+Configurações > Atalho mostra o texto pronto para criar um atalho do `iniciar.pyw`:
 Área de trabalho > botão direito > Novo > Atalho > colar > Concluir. Depois,
 botão direito no atalho > Mostrar mais opções > Fixar na barra de tarefas.
 
@@ -288,8 +293,9 @@ botão direito no atalho > Mostrar mais opções > Fixar na barra de tarefas.
 
 | Tela | O que informar ou fazer |
 |---|---|
-| **Perfil** | Nome, matrícula, exata ou aproximada, duplex, filtro, arquivos em paralelo (1 ou 2 atrapalha menos a rede), OCR, pausa, índice |
-| **Busca** | Selecionar a pasta. A lista mostra os PDFs; os cinza estão fora do filtro ou da faixa (passe o mouse para ver o motivo). Duplo clique usa o nome como filtro. Passe o mouse no "Buscar" se ele estiver desabilitado |
+| **Busca** (principal) | Nome, matrícula, exata ou aproximada, duplex, pasta e filtro. A lista mostra os PDFs; os cinza estão fora do filtro ou da faixa (passe o mouse para ver o motivo). Duplo clique usa o nome como filtro. Passe o mouse no "Buscar" se ele estiver desabilitado |
+| **Configurações** (janela separada, em abas) | Limiar, arquivos em paralelo (1 ou 2 atrapalha menos a rede), índice, OCR, pausa, pasta de saída, devolver à nuvem, atalho |
+| **Carregar índices** (botão no topo) | Escolher a pasta e confirmar |
 | **Progresso** | Acompanhar ou cancelar. O log mostra a origem de cada arquivo: índice, disco local ou nuvem |
 | **Editor** | Revisar, ajustar o nome e salvar |
 
@@ -324,7 +330,7 @@ extrator/
     texto.py             # normalização de texto
   ui/                    # interface PySide6
     app.py, janela.py    # aplicação, janela e navegação entre telas
-    tela_perfil.py, tela_busca.py, tela_progresso.py, tela_editor.py
+    tela_config.py, tela_busca.py, tela_progresso.py, tela_editor.py
     render.py            # renderização em segundo plano com cache
     widgets/             # miniaturas e visualizador
 tests/                   # testes com PDFs sintéticos

@@ -1,14 +1,14 @@
 from pathlib import Path
 
 from PySide6.QtCore import QThread, QTimer, Signal
-from PySide6.QtGui import QColor, QFontDatabase
+from PySide6.QtGui import QAction, QColor, QFontDatabase
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QDialog, QFileDialog, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget,
-    QListWidgetItem, QMessageBox, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget,
+    QApplication, QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout, QInputDialog,
+    QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget,
 )
 
 from extrator.core.busca import Alvo, diagnosticar
-from extrator.core.models import ConfigBusca
+from extrator.core.models import ConfigBusca, Funcionario
 
 from extrator.core.filtros import Varredura, varrer
 from extrator.core.indice import Indice
@@ -52,7 +52,6 @@ class _ThreadDiagnostico(QThread):
 
 
 class TelaBusca(QWidget):
-    editar_perfil = Signal()
     buscar = Signal(object)
 
     def __init__(self, indice: Indice, parent=None):
@@ -64,12 +63,20 @@ class TelaBusca(QWidget):
         self._params_varredura = None
         self._threads: list[QThread] = []
 
+        self.nome = QLineEdit()
+        self.matricula = QLineEdit()
+        self.modo = QComboBox()
+        self.modo.addItems(["Exata (95%)", "Aproximada"])
+        self.duplex = QCheckBox("Duplex: incluir a página seguinte (verso) de cada página encontrada")
         self.resumo = QLabel()
-        bt_editar = QPushButton("Editar perfil")
-        bt_editar.clicked.connect(self.editar_perfil)
-        l1 = QHBoxLayout()
-        l1.addWidget(self.resumo, 1)
-        l1.addWidget(bt_editar)
+        self.resumo.setStyleSheet("color: #666666")
+        grupo_func = QGroupBox("Funcionário")
+        fg = QFormLayout(grupo_func)
+        fg.addRow("Nome", self.nome)
+        fg.addRow("Matrícula", self.matricula)
+        fg.addRow("Busca do nome", self.modo)
+        fg.addRow("", self.duplex)
+        fg.addRow("", self.resumo)
 
         self.rotulo_pasta = QLabel("Nenhuma pasta selecionada")
         self.rotulo_pasta.setWordWrap(True)
@@ -87,9 +94,9 @@ class TelaBusca(QWidget):
         self.lista_arquivos = QListWidget()
         self.lista_arquivos.setToolTip("Duplo clique usa o nome do arquivo como filtro")
         self.lista_arquivos.itemDoubleClicked.connect(lambda it: self.filtro.setText(it.data(256)))
-        self.bt_diag = QPushButton("Diagnosticar uma página...")
-        self.bt_diag.setToolTip("Mostra o texto que o programa lê de uma página e por que ela casa ou não com o perfil")
-        self.bt_diag.clicked.connect(self._diagnosticar)
+        self.acao_diag = QAction("Diagnosticar página", self)
+        self.acao_diag.setToolTip("Mostra o texto que o programa lê de uma página e por que ela casa ou não com o funcionário")
+        self.acao_diag.triggered.connect(self._diagnosticar)
         self.bt_buscar = QPushButton("Buscar")
         self.bt_buscar.setDefault(True)
         self.bt_buscar.clicked.connect(self._buscar)
@@ -98,9 +105,10 @@ class TelaBusca(QWidget):
         self._debounce.timeout.connect(self._atualizar_previa)
         self.filtro.textChanged.connect(lambda _: self._agendar())
         self.faixa.toggled.connect(lambda _: self._agendar())
+        self.matricula.textChanged.connect(lambda _: self._agendar())
 
         lay = QVBoxLayout(self)
-        lay.addLayout(l1)
+        lay.addWidget(grupo_func)
         lay.addLayout(l2)
         lay.addWidget(QLabel("Filtro por nome do arquivo"))
         lay.addWidget(self.filtro)
@@ -108,32 +116,43 @@ class TelaBusca(QWidget):
         lay.addWidget(self.previa)
         lay.addWidget(QLabel("PDFs na pasta (em cinza: fora do filtro ou da faixa; duplo clique usa o nome como filtro)"))
         lay.addWidget(self.lista_arquivos, 1)
-        lay.addWidget(self.bt_diag)
         lay.addWidget(self.bt_buscar)
 
     def carregar(self, perfil: Perfil) -> None:
         self.perfil = perfil
-        partes = [x for x in (perfil.nome, perfil.matricula and f"matrícula {perfil.matricula}") if x]
-        modo = "exata" if perfil.exata else f"aproximada {perfil.limiar_aproximada}%"
-        extras = [
-            modo,
-            "duplex" if perfil.duplex else "simplex",
-            "com índice" if perfil.usar_indice else "sem índice",
-            "com OCR" if perfil.usar_ocr else "sem OCR",
-        ]
-        self.resumo.setText(" | ".join([" ".join(partes)] + extras))
-        self.pasta = perfil.ultima_pasta
-        self.rotulo_pasta.setText(self.pasta or "Nenhuma pasta selecionada")
-        self.filtro.blockSignals(True)
-        self.faixa.blockSignals(True)
+        for w in (self.filtro, self.faixa, self.matricula):
+            w.blockSignals(True)
+        self.nome.setText(perfil.nome)
+        self.matricula.setText(perfil.matricula)
+        self.modo.setCurrentIndex(0 if perfil.exata else 1)
+        self.duplex.setChecked(perfil.duplex)
         self.filtro.setText(perfil.filtro_nome)
         self.faixa.setChecked(perfil.filtro_faixa)
-        self.filtro.blockSignals(False)
-        self.faixa.blockSignals(False)
+        for w in (self.filtro, self.faixa, self.matricula):
+            w.blockSignals(False)
+        self.modo.setItemText(1, f"Aproximada ({perfil.limiar_aproximada}%)")
+        self.resumo.setText(" | ".join([
+            "com índice" if perfil.usar_indice else "sem índice",
+            "com OCR" if perfil.usar_ocr else "sem OCR",
+            f"{perfil.max_workers} arquivos em paralelo",
+            "pausa ao encontrar" if perfil.pausar_ao_encontrar else "sem pausa",
+        ]) + "  (Configurações para alterar)")
+        self.pasta = perfil.ultima_pasta
+        self.rotulo_pasta.setText(self.pasta or "Nenhuma pasta selecionada")
         self._atualizar_previa()
 
+    def preencher(self) -> None:
+        p = self.perfil
+        p.nome = self.nome.text().strip()
+        p.matricula = self.matricula.text().strip()
+        p.exata = self.modo.currentIndex() == 0
+        p.duplex = self.duplex.isChecked()
+        p.ultima_pasta = self.pasta
+        p.filtro_nome = self.filtro.text().strip()
+        p.filtro_faixa = self.faixa.isChecked()
+
     def _params(self) -> tuple:
-        matr = self.perfil.funcionario().matricula_limpa if self.perfil else ""
+        matr = Funcionario("x", self.matricula.text()).matricula_limpa
         return (self.pasta, self.filtro.text().strip(), matr, self.faixa.isChecked())
 
     def _estado_buscar(self, habilitado: bool, dica: str) -> None:
@@ -233,9 +252,11 @@ class TelaBusca(QWidget):
     def _buscar(self) -> None:
         if not self.varredura or self._params_varredura != self._params():
             return
-        self.perfil.ultima_pasta = self.pasta
-        self.perfil.filtro_nome = self.filtro.text().strip()
-        self.perfil.filtro_faixa = self.faixa.isChecked()
+        self.preencher()
+        erros = self.perfil.validar()
+        if erros:
+            QMessageBox.warning(self, "Busca", "\n".join(erros))
+            return
         self.buscar.emit(self.varredura)
 
     def _diagnosticar(self) -> None:
@@ -245,6 +266,7 @@ class TelaBusca(QWidget):
         pagina, ok = QInputDialog.getInt(self, "Página", "Número da página:", 1, 1, 100000)
         if not ok:
             return
+        self.preencher()
         p = self.perfil
         try:
             cfg = ConfigBusca(
@@ -253,8 +275,8 @@ class TelaBusca(QWidget):
         except ValueError as e:
             QMessageBox.warning(self, "Diagnóstico", str(e))
             return
-        self.bt_diag.setEnabled(False)
-        self.bt_diag.setText("Lendo o arquivo (pode baixar da nuvem e fazer OCR)...")
+        self.acao_diag.setEnabled(False)
+        self.acao_diag.setText("Diagnosticando (pode baixar da nuvem e fazer OCR)...")
         t = _ThreadDiagnostico(Path(arq), pagina - 1, Alvo.de(cfg), self)
         t.pronto.connect(self._mostrar_diagnostico)
         t.finished.connect(lambda: self._threads.remove(t))
@@ -262,8 +284,8 @@ class TelaBusca(QWidget):
         t.start()
 
     def _mostrar_diagnostico(self, texto: str) -> None:
-        self.bt_diag.setEnabled(True)
-        self.bt_diag.setText("Diagnosticar uma página...")
+        self.acao_diag.setEnabled(True)
+        self.acao_diag.setText("Diagnosticar página")
         d = QDialog(self)
         d.setWindowTitle("Diagnóstico")
         d.resize(900, 650)

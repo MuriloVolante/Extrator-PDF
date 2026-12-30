@@ -59,8 +59,7 @@ def janela(app, tmp_path, pdf, monkeypatch, request):
 
 
 def buscar(j):
-    j.ir_perfil()
-    j.tela_perfil._continuar()
+    j.ir_busca()
     assert j.pilha.currentWidget() is j.tela_busca
     tb = j.tela_busca
     esperar(lambda: tb.bt_buscar.isEnabled())
@@ -120,7 +119,6 @@ def test_fluxo_completo(janela):
 
 def test_cancelar_vai_para_busca_sem_paginas(janela):
     j = janela
-    j.tela_perfil._continuar()
     esperar(lambda: j.tela_busca.bt_buscar.isEnabled())
     j.tela_busca._buscar()
     j.tela_progresso._cancelar()
@@ -131,7 +129,6 @@ def test_cancelar_vai_para_busca_sem_paginas(janela):
 @pytest.mark.parametrize("janela", [True], indirect=True)
 def test_pausa_ao_encontrar(janela):
     j = janela
-    j.tela_perfil._continuar()
     esperar(lambda: j.tela_busca.bt_buscar.isEnabled())
     j.tela_progresso.thread = None
     j.perfil.max_workers = 1
@@ -157,8 +154,7 @@ def test_dica_do_buscar_explica_faixa(janela, tmp_path):
     (pasta / "X - 90027 -90588 - 11.2025.pdf").write_bytes(b"x")
     j.perfil.ultima_pasta = str(pasta)
     j.perfil.filtro_nome = ""
-    j.tela_perfil.carregar(j.perfil)
-    j.tela_perfil._continuar()
+    j.ir_busca()
     tb = j.tela_busca
     esperar(lambda: tb.lista_arquivos.count() == 1)
     assert not tb.bt_buscar.isEnabled()
@@ -167,3 +163,53 @@ def test_dica_do_buscar_explica_faixa(janela, tmp_path):
     tb.faixa.setChecked(False)
     esperar(lambda: tb.bt_buscar.isEnabled())
     assert "1 arquivos" in tb.bt_buscar.toolTip()
+
+
+def test_carregar_indices(janela, monkeypatch):
+    j = janela
+    pasta = j.perfil.ultima_pasta
+    monkeypatch.setattr("extrator.ui.janela.QFileDialog.getExistingDirectory", staticmethod(lambda *a, **k: pasta))
+    assert j.acao_indexar.isEnabled()
+    j.carregar_indices()
+    assert j.pilha.currentWidget() is j.tela_progresso
+    assert not j.acao_indexar.isEnabled()
+    esperar(lambda: j.pilha.currentWidget() is j.tela_busca)
+    assert any("3 arquivos lidos, 8 páginas" in str(m) for m in j.mensagens)
+    assert "páginas indexadas" in j.tela_progresso.log.toPlainText()
+    assert j.indice.estatisticas()["arquivos"] == 3
+    j.carregar_indices()
+    assert any("já estão no índice" in str(m) for m in j.mensagens)
+    buscar(j)
+    assert "[índice]" in j.tela_progresso.log.toPlainText()
+    assert "[disco local]" not in j.tela_progresso.log.toPlainText()
+
+
+def test_configuracoes(janela, monkeypatch):
+    from extrator.ui.tela_config import DialogoConfig
+
+    j = janela
+    j.tela_busca.nome.setText("Fulano Teste")
+    d = DialogoConfig(j.perfil, j.indice, j)
+    d.workers.setValue(2)
+    d.limiar.setValue(80)
+    d.accept()
+    assert j.perfil.max_workers == 2 and j.perfil.limiar_aproximada == 80
+    monkeypatch.setattr(DialogoConfig, "exec", lambda self: True)
+    j.abrir_config()
+    p = mod_perfil.carregar(j.caminho_perfil)
+    assert p.nome == "Fulano Teste" and p.max_workers == 2
+    assert "Aproximada (80%)" == j.tela_busca.modo.itemText(1)
+
+
+def test_carregar_indices_avisa_falha_de_gravacao(janela, monkeypatch):
+    j = janela
+    pasta = j.perfil.ultima_pasta
+    monkeypatch.setattr("extrator.ui.janela.QFileDialog.getExistingDirectory", staticmethod(lambda *a, **k: pasta))
+
+    def falhar(*a, **k):
+        raise OSError("disco cheio")
+
+    monkeypatch.setattr(j.indice, "gravar", falhar)
+    j.carregar_indices()
+    esperar(lambda: j.pilha.currentWidget() is j.tela_busca)
+    assert any("0 arquivos lidos" in str(m) and "3 arquivos foram lidos mas não gravados" in str(m) for m in j.mensagens)
